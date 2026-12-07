@@ -16,6 +16,8 @@ struct NextStepApp: App {
             RootView()
                 .environment(auth)
                 .task { await auth.observe() }
+                // The sign-up confirmation link redirects to nextstep://auth-callback.
+                .onOpenURL { url in Task { await auth.handle(url) } }
         }
     }
 }

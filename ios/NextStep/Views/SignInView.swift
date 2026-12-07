@@ -56,6 +56,16 @@ struct SignInView: View {
                         .fieldStyle()
                 }
 
+                if let notice = auth.notice {
+                    Label(notice, systemImage: "checkmark.seal.fill")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.green)
+                        .multilineTextAlignment(.center)
+                        .padding()
+                        .frame(maxWidth: .infinity)
+                        .background(.green.opacity(0.12), in: .rect(cornerRadius: 14))
+                }
+
                 if let address = unconfirmedEmail {
                     unconfirmedNotice(for: address)
                 } else if let message {
@@ -96,7 +106,7 @@ struct SignInView: View {
                                     set: { if !$0 { confirmationSentTo = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("We sent a confirmation link to \(confirmationSentTo ?? "your email"). Open it, then come back and sign in.")
+            Text("We sent a confirmation link to \(confirmationSentTo ?? "your email"). Open it on this iPhone to finish signing in.")
         }
     }
 
@@ -150,6 +160,7 @@ struct SignInView: View {
     private func submit() {
         let address = trimmedEmail
         unconfirmedEmail = nil
+        auth.clearNotice()
         run {
             switch mode {
             case .signIn:
@@ -181,6 +192,7 @@ struct SignInView: View {
     private func clearMessages() {
         message = nil
         unconfirmedEmail = nil
+        auth.clearNotice()
     }
 
     /// Runs an auth call with the spinner on, showing any error on screen.
