@@ -38,3 +38,25 @@ struct AuthCallbackTests {
         #expect(AuthModel.redirectError(in: URL(string: "nextstep://auth-callback?code=abc")!) == nil)
     }
 }
+
+/// Telling a new sign-up apart from one for an already-confirmed email.
+struct SignUpResultTests {
+    private func user(identities: [UserIdentity]?) -> User {
+        User(id: UUID(), appMetadata: [:], userMetadata: [:], aud: "authenticated",
+             createdAt: .now, updatedAt: .now, identities: identities)
+    }
+
+    private func emailIdentity(for id: UUID) -> UserIdentity {
+        UserIdentity(id: id.uuidString, identityId: UUID(), userId: id, identityData: [:],
+                     provider: "email", createdAt: .now, lastSignInAt: nil, updatedAt: .now)
+    }
+
+    @Test func newAccountGetsAConfirmationEmail() {
+        let id = UUID()
+        #expect(AuthModel.result(of: .user(user(identities: [emailIdentity(for: id)]))) == .confirmationSent)
+    }
+
+    @Test func confirmedEmailIsAlreadyRegistered() {
+        #expect(AuthModel.result(of: .user(user(identities: []))) == .alreadyRegistered)
+    }
+}

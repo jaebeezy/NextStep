@@ -172,11 +172,19 @@ struct SignInView: View {
             case .signUp:
                 // With confirmation off in Supabase there is a session already,
                 // and the root view moves straight into the app.
-                if try await auth.signUp(email: address, password: password) {
+                switch try await auth.signUp(email: address, password: password) {
+                case .signedIn:
+                    break
+                case .confirmationSent:
                     resendAvailableAt = .now.addingTimeInterval(Self.resendDelay)
                     password = ""
                     mode = .signIn
                     confirmationSentTo = address
+                case .alreadyRegistered:
+                    password = ""
+                    withAnimation { mode = .signIn }
+                    message = "An account with this email already exists. Sign in instead."
+                    focus = .password
                 }
             }
         }

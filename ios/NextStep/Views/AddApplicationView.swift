@@ -23,6 +23,14 @@ struct ApplicationDraft {
     var minValue: Int? { Int32(salaryMin.filter(\.isNumber)).map(Int.init) }
     var maxValue: Int? { Int32(salaryMax.filter(\.isNumber)).map(Int.init) }
 
+    /// True once anything has been typed or picked, so clearing would lose work.
+    var hasChanges: Bool {
+        [roleTitle, companyName, level, location, salaryMin, salaryMax, jobUrl, notes]
+            .contains { !$0.trimmed.isEmpty }
+            || workMode != nil || source != nil
+            || !Calendar.current.isDateInToday(appliedAt)
+    }
+
     var problem: String? {
         if roleTitle.trimmed.isEmpty { return "Enter the job title." }
         if companyName.trimmed.isEmpty { return "Enter the company." }
@@ -63,6 +71,7 @@ struct AddApplicationView: View {
     @State private var isSaving = false
     @State private var saveError: String?
     @State private var savedCount = 0
+    @State private var confirmingClear = false
 
     private static let currencies = ["USD", "CAD", "EUR", "GBP", "AUD", "JPY", "KRW", "INR", "SGD"]
 
@@ -122,6 +131,9 @@ struct AddApplicationView: View {
                         TextField("Max", text: $draft.salaryMax)
                             .keyboardType(.numberPad)
                     }
+                    // The separator otherwise starts at the Max field, so it looks
+                    // like only Max is underlined.
+                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                     Picker("Per", selection: $draft.salaryPeriod) {
                         ForEach(SalaryPeriod.allCases) { Text($0.title).tag($0) }
                     }
@@ -159,8 +171,15 @@ struct AddApplicationView: View {
                     }
                 }
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Clear", systemImage: "xmark") { reset() }
-
+                    Button("Clear", systemImage: "xmark") {
+                        if draft.hasChanges { confirmingClear = true } else { reset() }
+                    }
+                    .confirmationDialog("Clear this application?", isPresented: $confirmingClear,
+                                        titleVisibility: .visible) {
+                        Button("Clear Form", role: .destructive) { reset() }
+                    } message: {
+                        Text("Everything you've entered will be removed.")
+                    }
                 }
             }
             .sensoryFeedback(.success, trigger: savedCount)

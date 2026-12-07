@@ -1,110 +1,63 @@
 import SwiftUI
 
-/// The signed-in account, and where you sign out.
-struct AccountView: View {
+/// The account button at the leading edge of each tab's navigation bar: a menu
+/// showing who is signed in, with Sign Out behind a confirmation alert.
+///
+/// The alert is attached to the tab itself rather than shown from a sheet: in an
+/// earlier sheet-based version, the alert's Sign Out button never ran its action.
+private struct AccountButton: ViewModifier {
     @Environment(AuthModel.self) private var auth
-    @Environment(\.dismiss) private var dismiss
 
     @State private var confirmingSignOut = false
-    @State private var isSigningOut = false
-    @State private var errorMessage: String?
+    @State private var signOutError: String?
 
     private var email: String? {
         if case let .signedIn(email) = auth.state { email } else { nil }
     }
 
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    LabeledContent("Email", value: email ?? "—")
-                }
-
-                // Confirmation happens in the list rather than in an alert: in this
-                // sheet, the alert's non-cancel button never ran its action.
-                if confirmingSignOut {
-                    Section {
-                        Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right",
-                               role: .destructive, action: signOut)
-                            .disabled(isSigningOut)
-                        Button("Cancel") { withAnimation { confirmingSignOut = false } }
-                            .disabled(isSigningOut)
-                    } header: {
-                        Text("Sign out of NextStep?")
-                    } footer: {
-                        footer(default: "Your applications stay saved to your account. Sign back in to see them.")
-                    }
-                } else {
-                    Section {
-                        Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-                            withAnimation { confirmingSignOut = true }
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Account")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", systemImage: "checkmark") { dismiss() }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private func footer(default text: String) -> some View {
-        if isSigningOut {
-            HStack(spacing: 6) {
-                ProgressView()
-                Text("Signing out…")
-            }
-        } else if let errorMessage {
-            Text(errorMessage).foregroundStyle(.red)
-        } else {
-            Text(text)
-        }
-    }
-
-    /// On success the root view swaps to sign-in, which tears down this sheet
-    /// and the signed-in app (including its in-memory data).
-    private func signOut() {
-        isSigningOut = true
-        errorMessage = nil
-        Task {
-            defer { isSigningOut = false }
-            do {
-                try await auth.signOut()
-            } catch {
-                errorMessage = "Couldn't sign out: \(error.localizedDescription)"
-            }
-        }
-    }
-}
-
-private struct AccountButton: ViewModifier {
-    @State private var showingAccount = false
-
     func body(content: Content) -> some View {
         content
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Account", systemImage: "person.crop.circle") { showingAccount = true }
+                    Menu("Account", systemImage: "person.crop.circle") {
+                        Section(email ?? "Signed in") {
+                            Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right",
+                                   role: .destructive) { confirmingSignOut = true }
+                        }
+                    }
                 }
             }
-            .sheet(isPresented: $showingAccount) {
-                AccountView()
-                    .presentationDetents([.medium, .large])
+            .alert("Sign out of NextStep?", isPresented: $confirmingSignOut) {
+                Button("Cancel", role: .cancel) {}
+                Button("Sign Out", role: .destructive, action: signOut)
+            } message: {
+                Text("Your applications stay saved to your account. Sign back in to see them.")
             }
+            .alert("Couldn't sign out",
+                   isPresented: Binding(get: { signOutError != nil },
+                                        set: { if !$0 { signOutError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(signOutError ?? "")
+            }
+    }
+
+    /// On success the root view swaps to sign-in, which tears down the signed-in
+    /// app (including its in-memory data).
+    private func signOut() {
+        Task {
+            do {
+                try await auth.signOut()
+            } catch {
+                signOutError = error.localizedDescription
+            }
+        }
     }
 }
 
 extension View {
-    /// Adds the account button to the leading edge of a tab's navigation bar.
+    /// Adds the account menu to the leading edge of a tab's navigation bar.
     func accountButton() -> some View {
         modifier(AccountButton())
     }
-}
-
-#Preview {
-    AccountView().environment(AuthModel())
 }

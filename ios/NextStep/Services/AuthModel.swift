@@ -34,12 +34,28 @@ final class AuthModel {
         try await supabase.auth.signIn(email: email, password: password)
     }
 
-    /// Creates the account. Returns true when Supabase emailed a confirmation
-    /// link and the account can't sign in until it's clicked.
-    func signUp(email: String, password: String) async throws -> Bool {
+    nonisolated enum SignUpResult: Equatable {
+        /// Signed straight in (email confirmation is off in Supabase).
+        case signedIn
+        /// A new or still-unconfirmed account; Supabase emailed a confirmation link.
+        case confirmationSent
+        /// The address already belongs to a confirmed account. No email was sent.
+        case alreadyRegistered
+    }
+
+    /// Creates the account.
+    func signUp(email: String, password: String) async throws -> SignUpResult {
         let response = try await supabase.auth.signUp(email: email, password: password,
                                                      redirectTo: Self.authCallbackURL)
-        return response.session == nil
+        return Self.result(of: response)
+    }
+
+    /// To avoid revealing which emails are registered, Supabase answers a sign-up
+    /// for a confirmed address with a placeholder user that has no identities,
+    /// rather than an error.
+    nonisolated static func result(of response: AuthResponse) -> SignUpResult {
+        if response.session != nil { return .signedIn }
+        return response.user.identities?.isEmpty == true ? .alreadyRegistered : .confirmationSent
     }
 
     /// Sends the sign-up confirmation email again.
