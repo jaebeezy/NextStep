@@ -47,6 +47,13 @@ final class JobStore {
         await refresh()
     }
 
+    /// Replaces an application's details, company and applied date in one
+    /// database transaction. Fields left nil are cleared.
+    func updateApplication(_ params: LogApplicationParams) async throws {
+        try await supabase.rpc("update_application", params: params).execute()
+        await refresh()
+    }
+
     func events(for applicationID: UUID) async throws -> [TimelineEvent] {
         try await supabase
             .from("event")

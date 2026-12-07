@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import NextStep
 
@@ -74,5 +75,34 @@ struct ApplicationDraftTests {
         let draft = validDraft()
         #expect(draft.params.id == draft.params.id)
         #expect(ApplicationDraft().id != ApplicationDraft().id)
+    }
+}
+
+/// The edit form starts from the saved application and sends it back unchanged.
+@MainActor
+struct EditDraftTests {
+    private let saved = ApplicationSummary(
+        id: UUID(), companyName: "Acme", roleTitle: "iOS Engineer", level: nil, source: .referral,
+        status: .applied, displayStatus: .applied, appliedAt: Date(timeIntervalSince1970: 1_790_000_000),
+        firstResponseAt: nil, daysToResponse: nil, lastEventAt: nil, location: "Remote", workMode: .remote,
+        salaryMin: 150_000, salaryMax: nil, salaryCurrency: "CAD", salaryPeriod: .year,
+        jobUrl: nil, notes: "Referred by Sam", createdAt: .now)
+
+    @Test func startsFromTheSavedApplication() {
+        let params = ApplicationDraft(saved).params
+        #expect(params.id == saved.id)
+        #expect(params.companyName == "Acme" && params.roleTitle == "iOS Engineer")
+        #expect(params.appliedAt == saved.appliedAt)
+        #expect(params.salaryMin == 150_000 && params.salaryMax == nil && params.salaryCurrency == "CAD")
+        #expect(params.location == "Remote" && params.workMode == .remote && params.source == .referral)
+        #expect(params.level == nil && params.jobUrl == nil && params.notes == "Referred by Sam")
+    }
+
+    @Test func noEditsUntilSomethingChanges() {
+        let original = ApplicationDraft(saved)
+        var draft = original
+        #expect(draft == original)
+        draft.level = "Senior"
+        #expect(draft != original)
     }
 }

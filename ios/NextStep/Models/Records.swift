@@ -111,8 +111,10 @@ nonisolated struct TimelineEvent: Decodable, Identifiable, Sendable {
 
 // MARK: - Writes
 
-/// Arguments of the `log_application` database function. Nil values are left
-/// out of the JSON, so the function's own defaults apply.
+/// Arguments of the `log_application` and `update_application` database
+/// functions, which share their parameter names. Nil values are left out of
+/// the JSON, so the function's own defaults apply (null for every optional
+/// field, which is how an edit clears one).
 nonisolated struct LogApplicationParams: Encodable, Sendable {
     let id: UUID
     let companyName: String

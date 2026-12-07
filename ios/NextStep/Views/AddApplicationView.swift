@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// What the add form is editing, before it becomes a `LogApplicationParams`.
-struct ApplicationDraft {
+/// What the add or edit form is editing, before it becomes a `LogApplicationParams`.
+struct ApplicationDraft: Equatable {
     var roleTitle = ""
     var companyName = ""
     var appliedAt = Date.now
@@ -73,89 +73,11 @@ struct AddApplicationView: View {
     @State private var savedCount = 0
     @State private var confirmingClear = false
 
-    private static let currencies = ["USD", "CAD", "EUR", "GBP", "AUD", "JPY", "KRW", "INR", "SGD"]
-
-    /// Companies already used, for one-tap reuse.
-    private var companySuggestions: [String] {
-        let query = draft.companyName.trimmed.lowercased()
-        guard !query.isEmpty else { return [] }
-        let names = Set(store.applications.map(\.companyName))
-        return names
-            .filter { $0.lowercased().hasPrefix(query) && $0.lowercased() != query }
-            .sorted()
-            .prefix(3)
-            .map { $0 }
-    }
-
     var body: some View {
         NavigationStack {
           ScrollViewReader { proxy in
             Form {
-                Section {
-                    TextField("Job title", text: $draft.roleTitle)
-                        .textInputAutocapitalization(.words)
-                    TextField("Company", text: $draft.companyName)
-                        .textInputAutocapitalization(.words)
-                        .autocorrectionDisabled()
-                    ForEach(companySuggestions, id: \.self) { name in
-                        Button {
-                            draft.companyName = name
-                        } label: {
-                            Label(name, systemImage: "building.2")
-                        }
-                    }
-                    DatePicker("Applied", selection: $draft.appliedAt, in: ...Date.now,
-                               displayedComponents: .date)
-                } header: {
-                    Text("Role").id(Self.topID)
-                }
-
-                Section("Details") {
-                    TextField("Level (e.g. Senior, New grad)", text: $draft.level)
-                    TextField("Location", text: $draft.location)
-                    Picker("Work mode", selection: $draft.workMode) {
-                        Text("Not set").tag(WorkMode?.none)
-                        ForEach(WorkMode.allCases) { Text($0.title).tag(Optional($0)) }
-                    }
-                    Picker("Found via", selection: $draft.source) {
-                        Text("Not set").tag(JobSource?.none)
-                        ForEach(JobSource.allCases) { Text($0.title).tag(Optional($0)) }
-                    }
-                }
-
-                Section {
-                    HStack {
-                        TextField("Min", text: $draft.salaryMin)
-                            .keyboardType(.numberPad)
-                        Text("–").foregroundStyle(.secondary)
-                        TextField("Max", text: $draft.salaryMax)
-                            .keyboardType(.numberPad)
-                    }
-                    // The separator otherwise starts at the Max field, so it looks
-                    // like only Max is underlined.
-                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-                    Picker("Per", selection: $draft.salaryPeriod) {
-                        ForEach(SalaryPeriod.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    Picker("Currency", selection: $draft.salaryCurrency) {
-                        ForEach(Self.currencies, id: \.self) { Text($0).tag($0) }
-                    }
-                } header: {
-                    Text("Salary")
-                } footer: {
-                    Text("Leave blank if the posting didn't list one.")
-                }
-
-                Section("Posting") {
-                    TextField("Job posting URL", text: $draft.jobUrl)
-                        .keyboardType(.URL)
-                        .textContentType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    TextField("Notes", text: $draft.notes, axis: .vertical)
-                        .lineLimit(3...8)
-                }
+                ApplicationFormFields(draft: $draft, topID: Self.topID)
             }
             .navigationTitle("New Application")
             .scrollDismissesKeyboard(.interactively)
@@ -219,6 +141,120 @@ struct AddApplicationView: View {
                 saveError = error.localizedDescription
             }
         }
+    }
+}
+
+/// The application form's sections, shared by the Add tab and the Edit sheet.
+struct ApplicationFormFields: View {
+    @Environment(JobStore.self) private var store
+    @Binding var draft: ApplicationDraft
+    /// Scroll target on the first section's header.
+    var topID: String? = nil
+    /// The applied date can't be in the future, or (when editing) after the
+    /// first later step on the timeline.
+    var latestAppliedDate: Date = .now
+
+    private static let currencies = ["USD", "CAD", "EUR", "GBP", "AUD", "JPY", "KRW", "INR", "SGD"]
+
+    /// Companies already used, for one-tap reuse.
+    private var companySuggestions: [String] {
+        let query = draft.companyName.trimmed.lowercased()
+        guard !query.isEmpty else { return [] }
+        let names = Set(store.applications.map(\.companyName))
+        return names
+            .filter { $0.lowercased().hasPrefix(query) && $0.lowercased() != query }
+            .sorted()
+            .prefix(3)
+            .map { $0 }
+    }
+
+    var body: some View {
+        Section {
+            TextField("Job title", text: $draft.roleTitle)
+                .textInputAutocapitalization(.words)
+            TextField("Company", text: $draft.companyName)
+                .textInputAutocapitalization(.words)
+                .autocorrectionDisabled()
+            ForEach(companySuggestions, id: \.self) { name in
+                Button {
+                    draft.companyName = name
+                } label: {
+                    Label(name, systemImage: "building.2")
+                }
+            }
+            DatePicker("Applied", selection: $draft.appliedAt, in: ...latestAppliedDate,
+                       displayedComponents: .date)
+        } header: {
+            Text("Role").id(topID)
+        }
+
+        Section("Details") {
+            TextField("Level (e.g. Senior, New grad)", text: $draft.level)
+            TextField("Location", text: $draft.location)
+            Picker("Work mode", selection: $draft.workMode) {
+                Text("Not set").tag(WorkMode?.none)
+                ForEach(WorkMode.allCases) { Text($0.title).tag(Optional($0)) }
+            }
+            Picker("Found via", selection: $draft.source) {
+                Text("Not set").tag(JobSource?.none)
+                ForEach(JobSource.allCases) { Text($0.title).tag(Optional($0)) }
+            }
+        }
+
+        Section {
+            HStack {
+                TextField("Min", text: $draft.salaryMin)
+                    .keyboardType(.numberPad)
+                Text("–").foregroundStyle(.secondary)
+                TextField("Max", text: $draft.salaryMax)
+                    .keyboardType(.numberPad)
+            }
+            // The separator otherwise starts at the Max field, so it looks
+            // like only Max is underlined.
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+            Picker("Per", selection: $draft.salaryPeriod) {
+                ForEach(SalaryPeriod.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            Picker("Currency", selection: $draft.salaryCurrency) {
+                ForEach(Self.currencies, id: \.self) { Text($0).tag($0) }
+            }
+        } header: {
+            Text("Salary")
+        } footer: {
+            Text("Leave blank if the posting didn't list one.")
+        }
+
+        Section("Posting") {
+            TextField("Job posting URL", text: $draft.jobUrl)
+                .keyboardType(.URL)
+                .textContentType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            TextField("Notes", text: $draft.notes, axis: .vertical)
+                .lineLimit(3...8)
+        }
+    }
+}
+
+extension ApplicationDraft {
+    /// The edit form starts from what was saved.
+    init(_ app: ApplicationSummary) {
+        self.init()
+        id = app.id
+        roleTitle = app.roleTitle
+        companyName = app.companyName
+        appliedAt = app.appliedAt ?? app.createdAt
+        level = app.level ?? ""
+        location = app.location ?? ""
+        workMode = app.workMode
+        source = app.source
+        salaryMin = app.salaryMin.map(String.init) ?? ""
+        salaryMax = app.salaryMax.map(String.init) ?? ""
+        salaryCurrency = app.salaryCurrency
+        salaryPeriod = app.salaryPeriod
+        jobUrl = app.jobUrl ?? ""
+        notes = app.notes ?? ""
     }
 }
 

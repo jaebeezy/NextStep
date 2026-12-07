@@ -10,9 +10,16 @@ struct ApplicationDetailView: View {
     @State private var isWorking = false
     @State private var errorMessage: String?
     @State private var showingInterviewSheet = false
+    @State private var editing: ApplicationSummary?
 
     private var application: ApplicationSummary? {
         store.applications.first { $0.id == applicationID }
+    }
+
+    /// The applied date can't move past the first later step on the timeline.
+    private var latestAppliedDate: Date {
+        let firstOther = events.filter { $0.kind != .applied }.map(\.occurredAt).min()
+        return min(firstOther ?? .now, .now)
     }
 
     var body: some View {
@@ -30,6 +37,10 @@ struct ApplicationDetailView: View {
                 perform { try await store.scheduleRound(type, at: date, for: applicationID) }
             }
             .presentationDetents([.medium])
+        }
+        // An edit can move the "Applied" event, so reload the timeline afterwards.
+        .sheet(item: $editing, onDismiss: { Task { await loadEvents() } }) { app in
+            EditApplicationView(application: app, latestAppliedDate: latestAppliedDate)
         }
         .alert("Couldn't update", isPresented: Binding(get: { errorMessage != nil },
                                                        set: { if !$0 { errorMessage = nil } })) {
@@ -89,6 +100,10 @@ struct ApplicationDetailView: View {
             }
         }
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Edit") { editing = app }
+                    .disabled(isWorking)
+            }
             ToolbarItem(placement: .primaryAction) {
                 if isWorking {
                     ProgressView()

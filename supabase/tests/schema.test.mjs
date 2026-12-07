@@ -105,8 +105,38 @@ for (const mid of ['Responded', 'Interviewed', 'Offer']) {
   if (inflow(mid) > 0) ok(inflow(mid) === outflow(mid), `funnel: ${mid} flow in equals flow out`);
 }
 
+// update_application: edit an application after logging it
+const EDIT = '33333333-3333-3333-3333-333333333333';
+await q(`select log_application('Initech', 'Engineer', p_applied_at => '2026-11-01T15:00:00Z',
+           p_location => 'Austin', p_notes => 'old note', p_id => $1)`, [EDIT]);
+await q(`select update_application($1, ' Globex ', ' Senior Engineer ', '2026-10-28T15:00:00Z',
+           p_level => 'Senior', p_salary_min => 120000, p_salary_period => 'month', p_work_mode => 'remote')`, [EDIT]);
+const [ed] = await q(`select * from application_overview where id = $1`, [EDIT]);
+ok(ed.company_name === 'Globex' && ed.role_title === 'Senior Engineer', 'update_application changes company and title (trimmed)');
+ok(ed.level === 'Senior' && ed.salary_min === 120000 && ed.salary_period === 'month' && ed.work_mode === 'remote',
+   'update_application sets new details');
+ok(ed.location === null && ed.notes === null, 'update_application clears fields left out');
+ok(new Date(ed.applied_at).toISOString() === '2026-10-28T15:00:00.000Z', 'update_application moves the applied date');
+ok((await q(`select applied_on::text d from application where id = $1`, [EDIT]))[0].d === '2026-10-28',
+   'applied_on follows the moved applied event');
+ok((await q(`select count(*)::int n from event where application_id = $1 and kind = 'applied'`, [EDIT]))[0].n === 1,
+   'update_application does not add a second applied event');
+ok((await q(`select count(*)::int n from company where lower(name) = 'initech'`))[0].n === 1,
+   'old company is kept');
+await q(`select update_application($1, 'globex', 'Senior Engineer', '2026-10-28T15:00:00Z')`, [EDIT]);
+ok((await q(`select count(*)::int n from company where lower(name) = 'globex'`))[0].n === 1,
+   'update_application reuses an existing company case-insensitively');
+
+await q(`insert into event (application_id, kind, actor, occurred_at) values ($1, 'response', 'company', '2026-11-05T15:00:00Z')`, [EDIT]);
+ok(await throws(`select update_application($1, 'Globex', 'Senior Engineer', '2026-11-10T15:00:00Z')`, [EDIT], /first update on the timeline/),
+   'applied date cannot move past a later timeline step');
+ok((await q(`select status from application where id = $1`, [EDIT]))[0].status === 'screening',
+   'status unchanged after the rejected edit');
+
 // Cross-user references
 await as(B);
+ok(await throws(`select update_application($1, 'Mine', 'Mine', now())`, [EDIT], /not found/),
+   'another user cannot edit the application');
 const [{ id: DOC_B }] = await q(`insert into document (label) values ('B resume') returning id`);
 const [{ id: CONTACT_B }] = await q(`insert into contact (name) values ('B contact') returning id`);
 const [{ id: COMPANY_B }] = await q(`insert into company (name) values ('B Co') returning id`);
@@ -118,6 +148,7 @@ ok(await throws(`insert into contact (name, company_id) values ('x', $1)`, [COMP
 
 await as(null, 'anon');
 ok(await throws(`select log_application('X', 'Y')`, [], /permission denied/), 'anon cannot call log_application');
+ok(await throws(`select update_application($1, 'X', 'Y', now())`, [EDIT], /permission denied/), 'anon cannot call update_application');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
