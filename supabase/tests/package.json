@@ -1,0 +1,12 @@
+{
+  "name": "nextstep-db-tests",
+  "private": true,
+  "type": "module",
+  "description": "Applies every migration to an in-memory Postgres (PGlite) with stand-ins for Supabase's auth schema and roles, then checks triggers, RLS and functions.",
+  "scripts": {
+    "test": "node schema.test.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.3.0"
+  }
+}

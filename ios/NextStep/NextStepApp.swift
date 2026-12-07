@@ -9,9 +9,32 @@ import SwiftUI
 
 @main
 struct NextStepApp: App {
+    @State private var auth = AuthModel()
+
     var body: some Scene {
         WindowGroup {
-            ConnectionTestView()
+            RootView()
+                .environment(auth)
+                .task { await auth.observe() }
         }
+    }
+}
+
+/// Shows sign-in until there is a session, then the tabbed app.
+struct RootView: View {
+    @Environment(AuthModel.self) private var auth
+
+    var body: some View {
+        Group {
+            switch auth.state {
+            case .loading:
+                ProgressView()
+            case .signedOut:
+                SignInView()
+            case .signedIn:
+                MainTabView()
+            }
+        }
+        .animation(.default, value: auth.state)
     }
 }

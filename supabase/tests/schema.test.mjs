@@ -1,0 +1,123 @@
+// Database tests: apply every migration to an in-memory Postgres (PGlite) with
+// stand-ins for what Supabase provides (auth.users, auth.uid(), anon and
+// authenticated roles), then check triggers, RLS, functions and views.
+// Run: cd supabase/tests && npm install && npm test
+
+import { PGlite } from '@electric-sql/pglite';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+const dir = process.argv[2] ?? new URL('../migrations', import.meta.url).pathname;
+const db = new PGlite({ extensions: { pgcrypto } });
+
+// Minimal stand-in for what Supabase provides before migrations run.
+await db.exec(`
+  create role anon nologin; create role authenticated nologin; create role service_role nologin;
+  create schema auth;
+  create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}');
+  create function auth.uid() returns uuid language sql stable as
+    $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+  grant usage on schema auth to anon, authenticated;
+  grant usage on schema public to anon, authenticated;
+  alter default privileges in schema public grant all on tables to anon, authenticated;
+  alter default privileges in schema public grant all on functions to anon, authenticated;
+`);
+
+for (const f of readdirSync(dir).filter(f => f.endsWith('.sql')).sort()) {
+  await db.exec(readFileSync(join(dir, f), 'utf8'));
+  console.log('applied', f);
+}
+
+const A = '00000000-0000-0000-0000-00000000000a';
+const B = '00000000-0000-0000-0000-00000000000b';
+await db.exec(`insert into auth.users (id, email) values ('${A}', 'a@x.test'), ('${B}', 'b@x.test');`);
+
+let pass = 0, fail = 0;
+const ok = (cond, msg) => { cond ? pass++ : fail++; console.log((cond ? 'PASS ' : 'FAIL ') + msg); };
+const as = async (u, role = 'authenticated') => {
+  await db.exec(`reset role;`);
+  await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [u ?? '']);
+  await db.exec(`set role ${role};`);
+};
+const q = async (sql, p) => (await db.query(sql, p)).rows;
+const throws = async (sql, p, re) => {
+  try { await db.query(sql, p); return false; }
+  catch (e) { return re ? re.test(e.message) : true; }
+};
+
+await as(A);
+const APP = '11111111-1111-1111-1111-111111111111';
+const [{ log_application: id }] = await q(
+  `select log_application(p_company_name => 'Stripe', p_role_title => ' iOS Engineer ',
+     p_applied_at => '2026-12-01T17:00:00Z', p_salary_min => 150000, p_salary_max => 180000, p_id => $1)`, [APP]);
+ok(id === APP, 'log_application returns the given id');
+let [app] = await q(`select * from application where id = $1`, [APP]);
+ok(app.status === 'applied', `status is applied (${app.status})`);
+ok(app.role_title === 'iOS Engineer', 'role title trimmed');
+ok(app.salary_period === 'year', 'salary_period defaults to year');
+ok(String(app.applied_on).includes('2026') , `applied_on set (${app.applied_on})`);
+
+await q(`select log_application('Stripe', 'iOS Engineer', p_id => $1)`, [APP]);
+ok((await q(`select count(*)::int n from application`))[0].n === 1, 'retry with same id does not duplicate');
+await q(`select log_application('  stripe ', 'Backend Engineer')`);
+ok((await q(`select count(*)::int n from company`))[0].n === 1, 'company reused case-insensitively');
+ok((await q(`select count(*)::int n from event where kind = 'applied'`))[0].n === 2, 'applied events created');
+
+ok(await throws(`insert into offer (application_id, base) values ($1, 200000)`, [APP], /no offer_received/),
+   'offer rejected without offer_received event');
+const [{ id: EV }] = await q(`insert into event (application_id, kind, actor) values ($1, 'offer_received', 'company') returning id`, [APP]);
+ok(!(await throws(`insert into offer (application_id, base) values ($1, 200000)`, [APP])), 'offer accepted after event');
+ok((await q(`select status from application where id = $1`, [APP]))[0].status === 'offer', 'status is offer');
+
+await q(`update event set deleted_at = now() where id = $1`, [EV]);
+ok((await q(`select count(*)::int n from offer where deleted_at is null`))[0].n === 0, 'offer retired when event soft-deleted');
+ok((await q(`select status from application where id = $1`, [APP]))[0].status === 'applied', 'status back to applied');
+
+await q(`insert into event (application_id, kind, actor) values ($1, 'offer_received', 'company')`, [APP]);
+ok(!(await throws(`insert into offer (application_id, base) values ($1, 210000)`, [APP])), 'new offer allowed after old one retired');
+await q(`insert into event (application_id, kind) values ($1, 'offer_accepted')`, [APP]);
+ok((await q(`select status from application where id = $1`, [APP]))[0].status === 'accepted', 'status accepted from event');
+
+ok(await throws(`select recompute_application_status($1)`, [APP], /permission denied/), 'recompute not callable by users');
+
+ok((await q(`select count(*)::int n from funnel_links`))[0].n > 0, 'funnel_links view works');
+ok((await q(`select total_applied from dashboard_stats`))[0].total_applied == 2, 'dashboard_stats works');
+
+// Views the iOS app reads
+const [ov] = await q(`select * from application_overview where id = $1`, [APP]);
+for (const col of ['salary_min', 'salary_max', 'salary_period', 'work_mode', 'location', 'job_url', 'notes', 'created_at']) {
+  ok(col in ov, `application_overview has ${col}`);
+}
+const OLD = '22222222-2222-2222-2222-222222222222';
+await q(`select log_application('Hooli', 'Engineer', p_applied_at => now() - interval '30 days', p_id => $1)`, [OLD]);
+ok((await q(`select display_status from application_overview where id = $1`, [OLD]))[0].display_status === 'ghosted',
+   'silent application older than ghost_after_days shows as ghosted');
+ok((await q(`select status from application where id = $1`, [OLD]))[0].status === 'applied',
+   'ghosted is display-only; stored status stays applied');
+const links = await q(`select source, target, value from funnel_links`);
+const applied = (await q(`select count(*)::int n from application_overview where applied_at is not null`))[0].n;
+ok(links.filter(l => l.source === 'Applied').reduce((s, l) => s + l.value, 0) === applied,
+   'funnel: every applied application leaves the Applied node');
+const inflow = n => links.filter(l => l.target === n).reduce((s, l) => s + l.value, 0);
+const outflow = n => links.filter(l => l.source === n).reduce((s, l) => s + l.value, 0);
+for (const mid of ['Responded', 'Interviewed', 'Offer']) {
+  if (inflow(mid) > 0) ok(inflow(mid) === outflow(mid), `funnel: ${mid} flow in equals flow out`);
+}
+
+// Cross-user references
+await as(B);
+const [{ id: DOC_B }] = await q(`insert into document (label) values ('B resume') returning id`);
+const [{ id: CONTACT_B }] = await q(`insert into contact (name) values ('B contact') returning id`);
+const [{ id: COMPANY_B }] = await q(`insert into company (name) values ('B Co') returning id`);
+ok((await q(`select count(*)::int n from application`))[0].n === 0, 'B cannot see A applications');
+await as(A);
+ok(await throws(`update application set resume_id = $1 where id = $2`, [DOC_B, APP], /does not belong/), 'cannot attach another user\'s resume');
+ok(await throws(`insert into application_contact (application_id, contact_id) values ($1, $2)`, [APP, CONTACT_B], /does not belong/), 'cannot link another user\'s contact');
+ok(await throws(`insert into contact (name, company_id) values ('x', $1)`, [COMPANY_B], /does not belong/), 'contact cannot point at another user\'s company');
+
+await as(null, 'anon');
+ok(await throws(`select log_application('X', 'Y')`, [], /permission denied/), 'anon cannot call log_application');
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
