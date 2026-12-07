@@ -26,6 +26,7 @@ struct InsightsView: View {
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Insights")
+            .accountButton()
             .refreshable { await store.refresh() }
         }
     }

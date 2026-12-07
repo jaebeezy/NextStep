@@ -2,7 +2,6 @@ import SwiftUI
 
 struct ApplicationListView: View {
     @Environment(JobStore.self) private var store
-    @Environment(AuthModel.self) private var auth
 
     @State private var sortKey: SortKey = .applied
     @State private var ascending = false
@@ -28,8 +27,8 @@ struct ApplicationListView: View {
             .searchable(text: $search, prompt: "Company or job title")
             .refreshable { await store.refresh() }
             .overlay { emptyState }
+            .accountButton()
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { accountMenu }
                 ToolbarItem(placement: .topBarTrailing) { sortMenu }
             }
             .onChange(of: sortKey) { _, key in ascending = key.defaultAscending }
@@ -65,22 +64,6 @@ struct ApplicationListView: View {
         } label: {
             Label("Sort and Filter", systemImage: statusFilter == nil
                   ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
-        }
-    }
-
-    private var accountMenu: some View {
-        Menu {
-            if case let .signedIn(email?) = auth.state {
-                Text(email)
-            }
-            Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-                Task {
-                    try? await auth.signOut()
-                    store.reset()
-                }
-            }
-        } label: {
-            Label("Account", systemImage: "person.crop.circle")
         }
     }
 }

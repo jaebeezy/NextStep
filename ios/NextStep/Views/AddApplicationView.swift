@@ -148,6 +148,7 @@ struct AddApplicationView: View {
             .navigationTitle("New Application")
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: savedCount) { withAnimation { proxy.scrollTo(Self.topID, anchor: .top) } }
+            .accountButton()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     if isSaving {
