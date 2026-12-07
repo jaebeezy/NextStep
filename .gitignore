@@ -22,3 +22,6 @@ supabase/.temp/
 .env
 .env.*
 !.env.example
+
+# App secrets (copy ios/SupabaseConfig.swift.example into ios/NextStep/Supabase/)
+ios/NextStep/Supabase/SupabaseConfig.swift

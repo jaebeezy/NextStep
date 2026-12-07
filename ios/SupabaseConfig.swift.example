@@ -1,0 +1,14 @@
+//
+//  SupabaseConfig.swift
+//  NextStep
+//
+//  Copy this file to ios/NextStep/Supabase/SupabaseConfig.swift and fill in your project's values
+//  (Supabase dashboard → Project Settings → API). The real file is gitignored.
+//
+
+import Foundation
+
+enum SupabaseConfig {
+    static let url = URL(string: "https://YOUR-PROJECT-REF.supabase.co")
+    static let publishableKey = "sb_publishable_YOUR_KEY"
+}
