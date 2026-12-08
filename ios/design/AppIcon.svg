@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg version="1.1" width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+ <rect width="1024" height="1024" fill="#ffffff"/>
+ <g transform="translate(175.853 102) scale(3.755)">
+ <g transform="matrix(1.3333 0 0 -1.3333 -13.135 231.2)">
+  <path d="m17.444 130.65 82.617 42.749 44.087-80.458-82.708-42.66-43.996 80.369"/>
+  <path d="m16.984 127.05 43.066-78.748-11.3-36.541-38.898 71.011 7.132 44.278"/>
+  <path d="m127.85 49.649-77.43-40.05 11.947 38.701 80.488 41.489-15.004-40.141"/>
+ </g>
+ <g transform="matrix(1.10153 -0.56997 0.58660 1.07156 10.1236 57.0039)">
+  <path transform="translate(5 5)" fill="#f14729" fill-rule="nonzero" d="M42 0H11.8A11.8 11.8 0 0 0 11.8 23.6H30.2A6.6 6.6 0 0 1 30.2 36.8H0V42H30.2A11.8 11.8 0 0 0 30.2 18.4H11.8A6.6 6.6 0 0 1 11.8 5.2H42Z"/>
+  <path transform="translate(52 5)" fill="#fde012" fill-rule="nonzero" d="M0 0H42V5.2H23.6V42H18.4V5.2H0Z"/>
+  <path transform="translate(5 53)" fill="#17ae65" fill-rule="nonzero" d="M37.087 34.499A21 21 0 1 1 42 21L36.8 21A15.8 15.8 0 1 0 33.104 31.156ZM2.6 18.4H42V23.6H2.6Z"/>
+  <path transform="translate(52 53)" fill="#e1038c" fill-rule="evenodd" d="M0 0H30.45A11.55 11.55 0 0 1 30.45 23.1H5.2V42H0ZM5.2 5.2V17.9H30.45A6.35 6.35 0 0 0 30.45 5.2Z"/>
+ </g>
+ </g>
+</svg>

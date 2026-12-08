@@ -112,10 +112,11 @@ struct SignInView: View {
 
     private var header: some View {
         VStack(spacing: 12) {
-            Image(systemName: "arrow.up.forward.circle.fill")
-                .font(.system(size: 64))
-                .foregroundStyle(.tint)
-                .symbolRenderingMode(.hierarchical)
+            Image("BrandMark")
+                .resizable()
+                .scaledToFit()
+                .frame(height: 120)
+                .accessibilityHidden(true)
             Text("NextStep")
                 .font(.largeTitle.bold())
             Text("Track every application, from submitted to signed.")

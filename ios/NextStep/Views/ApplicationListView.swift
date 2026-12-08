@@ -70,9 +70,15 @@ struct ApplicationListView: View {
 
 struct ApplicationRow: View {
     let application: ApplicationSummary
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
+        // At accessibility text sizes there's no room beside the title,
+        // so the badge and date move under it.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        layout {
             VStack(alignment: .leading, spacing: 3) {
                 Text(application.roleTitle)
                     .font(.headline)
@@ -85,8 +91,8 @@ struct ApplicationRow: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 6) {
+            if !typeSize.isAccessibilitySize { Spacer() }
+            VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 6) {
                 StatusBadge(status: application.displayStatus)
                 if let applied = application.appliedAt {
                     Text(applied, format: .dateTime.month(.abbreviated).day())

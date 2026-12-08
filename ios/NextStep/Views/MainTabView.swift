@@ -47,6 +47,8 @@ struct StatusBadge: View {
     var body: some View {
         Text(status.title)
             .font(.caption.weight(.semibold))
+            .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .foregroundStyle(status.color)
