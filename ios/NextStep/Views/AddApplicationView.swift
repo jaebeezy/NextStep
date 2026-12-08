@@ -31,16 +31,33 @@ struct ApplicationDraft: Equatable {
             || !Calendar.current.isDateInToday(appliedAt)
     }
 
-    var problem: String? {
-        if roleTitle.trimmed.isEmpty { return "Enter the job title." }
-        if companyName.trimmed.isEmpty { return "Enter the company." }
-        if (!salaryMin.trimmed.isEmpty && minValue == nil) || (!salaryMax.trimmed.isEmpty && maxValue == nil) {
-            return "Enter the salary as a whole number, like 150000."
+    /// A field the form can point at when the draft can't be saved.
+    enum Field: Hashable { case roleTitle, companyName, salaryMin, salaryMax }
+
+    /// Something to fix before saving, shown under the field it's about.
+    struct Issue: Equatable {
+        let field: Field
+        let message: String
+    }
+
+    /// Everything stopping a save, in form order. Empty means the draft can be saved.
+    var issues: [Issue] {
+        var issues: [Issue] = []
+        if roleTitle.trimmed.isEmpty {
+            issues.append(Issue(field: .roleTitle, message: "Enter the job title."))
         }
-        if let min = minValue, let max = maxValue, min > max {
-            return "The salary minimum is higher than the maximum."
+        if companyName.trimmed.isEmpty {
+            issues.append(Issue(field: .companyName, message: "Enter the company."))
         }
-        return nil
+        let wholeNumber = "Enter the salary as a whole number, like 150000."
+        if !salaryMin.trimmed.isEmpty && minValue == nil {
+            issues.append(Issue(field: .salaryMin, message: wholeNumber))
+        } else if !salaryMax.trimmed.isEmpty && maxValue == nil {
+            issues.append(Issue(field: .salaryMax, message: wholeNumber))
+        } else if let min = minValue, let max = maxValue, min > max {
+            issues.append(Issue(field: .salaryMax, message: "The salary minimum is higher than the maximum."))
+        }
+        return issues
     }
 
     var input: ApplicationInput {
@@ -72,12 +89,13 @@ struct AddApplicationView: View {
     @State private var saveError: String?
     @State private var savedCount = 0
     @State private var confirmingClear = false
+    @State private var failedSaves = 0
 
     var body: some View {
         NavigationStack {
           ScrollViewReader { proxy in
             Form {
-                ApplicationFormFields(draft: $draft, topID: Self.topID)
+                ApplicationFormFields(draft: $draft, topID: Self.topID, failedSaves: failedSaves)
             }
             .navigationTitle("New Application")
             .scrollDismissesKeyboard(.interactively)
@@ -88,8 +106,8 @@ struct AddApplicationView: View {
                     if isSaving {
                         ProgressView()
                     } else {
+                        // Always tappable: a save with blanks points at them instead.
                         Button("Save", systemImage: "checkmark", action: save)
-                            .disabled(draft.roleTitle.trimmed.isEmpty || draft.companyName.trimmed.isEmpty)
                     }
                 }
                 ToolbarItem(placement: .cancellationAction) {
@@ -126,11 +144,13 @@ struct AddApplicationView: View {
     private func reset() {
         UIApplication.shared.endEditing()
         draft = ApplicationDraft()
+        failedSaves = 0
     }
 
     private func save() {
-        if let problem = draft.problem {
-            saveError = problem
+        // Problems with what was typed show on the form; the alert is for the server.
+        guard draft.issues.isEmpty else {
+            failedSaves += 1
             return
         }
         isSaving = true
@@ -186,6 +206,11 @@ struct ApplicationFormFields: View {
     /// The applied date can't be in the future, or (when editing) after the
     /// first later step on the timeline.
     var latestAppliedDate: Date = .now
+    /// Bumped by each save stopped by `draft.issues`: from then on each issue
+    /// shows in red under its field, and the first one's field takes focus.
+    var failedSaves = 0
+
+    @FocusState private var focused: ApplicationDraft.Field?
 
     private static let currencies = ["USD", "CAD", "EUR", "GBP", "AUD", "JPY", "KRW", "INR", "SGD"]
 
@@ -203,11 +228,19 @@ struct ApplicationFormFields: View {
 
     var body: some View {
         Section {
-            TextField("Job title", text: $draft.roleTitle)
-                .textInputAutocapitalization(.words)
-            TextField("Company", text: $draft.companyName)
-                .textInputAutocapitalization(.words)
-                .autocorrectionDisabled()
+            VStack(alignment: .leading, spacing: 4) {
+                TextField("Job title", text: $draft.roleTitle)
+                    .textInputAutocapitalization(.words)
+                    .focused($focused, equals: .roleTitle)
+                issueMessage(for: .roleTitle)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                TextField("Company", text: $draft.companyName)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .focused($focused, equals: .companyName)
+                issueMessage(for: .companyName)
+            }
             ForEach(companySuggestions, id: \.self) { name in
                 Button {
                     draft.companyName = name
@@ -218,7 +251,13 @@ struct ApplicationFormFields: View {
             CustomClosableDatePicker(title: "Applied", selection: $draft.appliedAt, range: ...latestAppliedDate)
         } header: {
             Text("Role").id(topID)
+        } footer: {
+            Text("Job title and company are required.")
         }
+        .onChange(of: failedSaves) {
+            if failedSaves > 0 { focused = draft.issues.first?.field }
+        }
+        .sensoryFeedback(.error, trigger: failedSaves) { _, new in new > 0 }
 
         Section("Details") {
             TextField("Level (e.g. Senior, New grad)", text: $draft.level)
@@ -234,12 +273,19 @@ struct ApplicationFormFields: View {
         }
 
         Section {
-            HStack {
-                TextField("Min", text: $draft.salaryMin)
-                    .keyboardType(.numberPad)
-                Text("–").foregroundStyle(.secondary)
-                TextField("Max", text: $draft.salaryMax)
-                    .keyboardType(.numberPad)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    TextField("Min", text: $draft.salaryMin)
+                        .keyboardType(.numberPad)
+                        .focused($focused, equals: .salaryMin)
+                    Text("–").foregroundStyle(.secondary)
+                    TextField("Max", text: $draft.salaryMax)
+                        .keyboardType(.numberPad)
+                        .focused($focused, equals: .salaryMax)
+                }
+                // Min and Max share this row, so either one's problem shows under both.
+                issueMessage(for: .salaryMin)
+                issueMessage(for: .salaryMax)
             }
             // The separator otherwise starts at the Max field, so it looks
             // like only Max is underlined.
@@ -265,6 +311,22 @@ struct ApplicationFormFields: View {
                 .autocorrectionDisabled()
             TextField("Notes", text: $draft.notes, axis: .vertical)
                 .lineLimit(3...8)
+        }
+    }
+
+    /// A field's issue, once a save has been stopped. It updates as the user
+    /// types, so it goes away as soon as the field is fixed.
+    private func shownIssue(for field: ApplicationDraft.Field) -> String? {
+        guard failedSaves > 0 else { return nil }
+        return draft.issues.first { $0.field == field }?.message
+    }
+
+    @ViewBuilder
+    private func issueMessage(for field: ApplicationDraft.Field) -> some View {
+        if let message = shownIssue(for: field) {
+            Text(message)
+                .font(.footnote)
+                .foregroundStyle(.red)
         }
     }
 }

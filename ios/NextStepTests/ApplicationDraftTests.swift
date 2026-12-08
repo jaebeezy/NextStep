@@ -13,33 +13,45 @@ struct ApplicationDraftTests {
     }
 
     @Test func titleAndCompanyAreEnough() {
-        #expect(validDraft().problem == nil)
+        #expect(validDraft().issues.isEmpty)
     }
 
     @Test func requiresTitle() {
         var draft = validDraft()
         draft.roleTitle = "   "
-        #expect(draft.problem == "Enter the job title.")
+        #expect(draft.issues == [.init(field: .roleTitle, message: "Enter the job title.")])
     }
 
     @Test func requiresCompany() {
         var draft = validDraft()
         draft.companyName = ""
-        #expect(draft.problem == "Enter the company.")
+        #expect(draft.issues == [.init(field: .companyName, message: "Enter the company.")])
+    }
+
+    @Test func listsIssuesInFormOrder() {
+        var draft = ApplicationDraft()
+        draft.salaryMin = "abc"
+        #expect(draft.issues.map(\.field) == [.roleTitle, .companyName, .salaryMin])
     }
 
     @Test func rejectsMinimumAboveMaximum() {
         var draft = validDraft()
         draft.salaryMin = "200000"
         draft.salaryMax = "150000"
-        #expect(draft.problem == "The salary minimum is higher than the maximum.")
+        #expect(draft.issues == [.init(field: .salaryMax,
+                                       message: "The salary minimum is higher than the maximum.")])
     }
 
     @Test(arguments: ["abc", "99999999999"])
     func rejectsSalaryThatIsNotAStorableNumber(_ text: String) {
+        let message = "Enter the salary as a whole number, like 150000."
         var draft = validDraft()
         draft.salaryMin = text
-        #expect(draft.problem == "Enter the salary as a whole number, like 150000.")
+        #expect(draft.issues == [.init(field: .salaryMin, message: message)])
+
+        draft = validDraft()
+        draft.salaryMax = text
+        #expect(draft.issues == [.init(field: .salaryMax, message: message)])
     }
 
     @Test func readsSalaryWithThousandsSeparators() {
@@ -48,7 +60,7 @@ struct ApplicationDraftTests {
         draft.salaryMax = "$180,000"
         #expect(draft.minValue == 150_000)
         #expect(draft.maxValue == 180_000)
-        #expect(draft.problem == nil)
+        #expect(draft.issues.isEmpty)
     }
 
     @Test func inputTrimsTextAndDropsEmptyFields() {

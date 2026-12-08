@@ -14,6 +14,7 @@ struct EditApplicationView: View {
     @State private var isSaving = false
     @State private var saveError: String?
     @State private var confirmingDiscard = false
+    @State private var failedSaves = 0
 
     init(application: ApplicationSummary, latestAppliedDate: Date) {
         let draft = ApplicationDraft(application)
@@ -27,7 +28,8 @@ struct EditApplicationView: View {
     var body: some View {
         NavigationStack {
             Form {
-                ApplicationFormFields(draft: $draft, latestAppliedDate: latestAppliedDate)
+                ApplicationFormFields(draft: $draft, latestAppliedDate: latestAppliedDate,
+                                      failedSaves: failedSaves)
             }
             .navigationTitle("Edit Application")
             .navigationBarTitleDisplayMode(.inline)
@@ -49,8 +51,7 @@ struct EditApplicationView: View {
                         ProgressView()
                     } else {
                         Button("Save", systemImage: "checkmark", action: save)
-                            .disabled(!hasEdits || draft.roleTitle.trimmed.isEmpty
-                                      || draft.companyName.trimmed.isEmpty)
+                            .disabled(!hasEdits)
                     }
                 }
             }
@@ -64,8 +65,9 @@ struct EditApplicationView: View {
     }
 
     private func save() {
-        if let problem = draft.problem {
-            saveError = problem
+        // Problems with what was typed show on the form; the alert is for the server.
+        guard draft.issues.isEmpty else {
+            failedSaves += 1
             return
         }
         isSaving = true
