@@ -80,8 +80,20 @@ struct ApplicationQueriesTests {
             makeApplication(appliedAt: date("2026-12-07")),  // Mon, next week
             makeApplication(appliedAt: nil),                 // saved, never applied
         ]
-        let weeks = ApplicationQueries.weeklyCounts(apps, calendar: utcCalendar)
+        let weeks = ApplicationQueries.counts(apps, per: .week, calendar: utcCalendar)
         #expect(weeks.map(\.count) == [2, 1])
-        #expect(weeks.first?.week == utcCalendar.date(from: DateComponents(year: 2026, month: 11, day: 29)))
+        #expect(weeks.first?.start == utcCalendar.date(from: DateComponents(year: 2026, month: 11, day: 29)))
+    }
+
+    @Test func groupsApplicationsByDay() {
+        let apps = [
+            makeApplication(appliedAt: date("2026-12-05")),
+            makeApplication(appliedAt: date("2026-12-05").addingTimeInterval(3_600)),  // same day, later
+            makeApplication(appliedAt: date("2026-12-07")),                            // skips a day
+            makeApplication(appliedAt: nil),
+        ]
+        let days = ApplicationQueries.counts(apps, per: .day, calendar: utcCalendar)
+        #expect(days.map(\.count) == [2, 1])
+        #expect(days.map(\.start) == [5, 7].map { utcCalendar.date(from: DateComponents(year: 2026, month: 12, day: $0))! })
     }
 }

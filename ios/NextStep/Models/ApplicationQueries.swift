@@ -66,12 +66,37 @@ enum ApplicationQueries {
         return result ?? ((a.appliedAt ?? a.createdAt) > (b.appliedAt ?? b.createdAt))
     }
 
-    /// Applications per calendar week (week start → count), oldest week first.
-    static func weeklyCounts(_ apps: [ApplicationSummary],
-                             calendar: Calendar = .current) -> [(week: Date, count: Int)] {
-        let weeks = Dictionary(grouping: apps.compactMap(\.appliedAt)) {
-            calendar.dateInterval(of: .weekOfYear, for: $0)?.start ?? $0
+    /// Applications per calendar day or week (period start → count), oldest
+    /// first. Periods with no applications are left out.
+    static func counts(_ apps: [ApplicationSummary], per period: ChartPeriod,
+                       calendar: Calendar = .current) -> [(start: Date, count: Int)] {
+        let groups = Dictionary(grouping: apps.compactMap(\.appliedAt)) {
+            calendar.dateInterval(of: period.component, for: $0)?.start ?? $0
         }
-        return weeks.map { ($0.key, $0.value.count) }.sorted { $0.week < $1.week }
+        return groups.map { ($0.key, $0.value.count) }.sorted { $0.start < $1.start }
+    }
+}
+
+/// How the applications-over-time chart groups its bars.
+enum ChartPeriod: String, CaseIterable, Identifiable {
+    case day = "Day"
+    case week = "Week"
+
+    var id: String { rawValue }
+
+    var component: Calendar.Component {
+        switch self {
+        case .day: .day
+        case .week: .weekOfYear
+        }
+    }
+
+    /// How many weeks fit on screen before the chart scrolls. The window is
+    /// whole weeks in both modes, so the weekly axis labels never get cut off.
+    var visibleWeeks: Int {
+        switch self {
+        case .day: 5
+        case .week: 12
+        }
     }
 }

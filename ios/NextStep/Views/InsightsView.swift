@@ -3,6 +3,8 @@ import SwiftUI
 
 struct InsightsView: View {
     @Environment(JobStore.self) private var store
+    @State private var period: ChartPeriod = .week
+    @State private var selectedDate: Date?
 
     var body: some View {
         NavigationStack {
@@ -19,7 +21,7 @@ struct InsightsView: View {
                                 .frame(height: 300)
                         }
                         card("By Status", footnote: nil) { statusChart }
-                        card("Applications per Week", footnote: nil) { weeklyChart }
+                        card("Applications per \(period.rawValue)", footnote: nil) { periodChart }
                     }
                     .padding()
                 }
@@ -81,20 +83,81 @@ struct InsightsView: View {
         .frame(height: CGFloat(statusCounts.count) * 32 + 8)
     }
 
-    private var weeklyChart: some View {
-        Chart(ApplicationQueries.weeklyCounts(store.applications), id: \.week) { row in
-            BarMark(x: .value("Week", row.week, unit: .weekOfYear),
-                    y: .value("Applications", row.count))
-                .foregroundStyle(.tint)
-                .clipShape(.rect(cornerRadius: 4))
+    /// Day or week bars. Long histories scroll sideways, opening on the most
+    /// recent periods; tap a bar to read its count.
+    private var periodChart: some View {
+        let calendar = Calendar.current
+        let rows = ApplicationQueries.counts(store.applications, per: period, calendar: calendar)
+        let unit = period.component
+        let selected = selectedDate.flatMap { date in
+            rows.first { calendar.isDate($0.start, equalTo: date, toGranularity: unit) }
         }
-        .chartYAxis {
-            AxisMarks(position: .leading) { _ in
-                AxisGridLine().foregroundStyle(.quaternary)
-                AxisValueLabel()
+        // The window ends with the current week, so quiet stretches show as
+        // gaps, and spans whole weeks so no bar or label is cut in half.
+        let end = calendar.dateInterval(of: .weekOfYear, for: .now)?.end ?? .now
+        let visibleStart = calendar.date(byAdding: .weekOfYear, value: -period.visibleWeeks, to: end) ?? end
+        let start = min(rows.first?.start ?? visibleStart, visibleStart)
+
+        return VStack(alignment: .leading, spacing: 12) {
+            Picker("Group by", selection: $period) {
+                ForEach(ChartPeriod.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+
+            selectionLabel(selected)
+
+            Chart(rows, id: \.start) { row in
+                BarMark(x: .value(period.rawValue, row.start, unit: unit),
+                        y: .value("Applications", row.count))
+                    .foregroundStyle(.tint)
+                    .opacity(selected == nil || selected?.start == row.start ? 1 : 0.35)
+                    .clipShape(.rect(cornerRadius: 4))
+
+            }
+            .chartXSelection(value: $selectedDate)
+            // Tap a bar to pin its count; tap it again, or empty space, to clear.
+            // A tap works where the default hold-and-drag loses to scrolling.
+            .chartGesture { proxy in
+                SpatialTapGesture().onEnded { tap in
+                    let previous = selected?.start
+                    proxy.selectXValue(at: tap.location.x)
+                    if let previous, let date = selectedDate,
+                       calendar.isDate(previous, equalTo: date, toGranularity: unit) {
+                        selectedDate = nil
+                    }
+                }
+            }
+            .chartXScale(domain: start...end)
+            .chartScrollableAxes(.horizontal)
+            .chartXVisibleDomain(length: end.timeIntervalSince(visibleStart))
+            .chartScrollPosition(initialX: visibleStart)
+            .chartYAxis {
+                AxisMarks(position: .leading) { _ in
+                    AxisGridLine().foregroundStyle(.quaternary)
+                    AxisValueLabel()
+                }
+            }
+            .frame(height: 200)
+            .id(period)  // reopen on the latest periods after switching
+            .onChange(of: period) { selectedDate = nil }
+        }
+    }
+
+    /// The tapped bar's count, on a fixed line above the chart so it never
+    /// gets clipped by the plot's edges.
+    private func selectionLabel(_ selected: (start: Date, count: Int)?) -> some View {
+        Group {
+            if let selected {
+                let day = selected.start.formatted(.dateTime.month(.abbreviated).day())
+                let when = period == .day ? day : "Week of \(day)"
+                let count = selected.count == 1 ? "1 application" : "\(selected.count) applications"
+                Text("\(when) · ").foregroundStyle(.secondary) + Text(count).bold()
+            } else {
+                Text("Tap a bar to see its count.").foregroundStyle(.secondary)
             }
         }
-        .frame(height: 180)
+        .font(.caption)
+        .contentTransition(.numericText())
     }
 
     private func card<Content: View>(_ title: String, footnote: String?,
