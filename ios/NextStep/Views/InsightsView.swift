@@ -151,7 +151,7 @@ struct InsightsView: View {
                 let day = selected.start.formatted(.dateTime.month(.abbreviated).day())
                 let when = period == .day ? day : "Week of \(day)"
                 let count = selected.count == 1 ? "1 application" : "\(selected.count) applications"
-                Text("\(when) · ").foregroundStyle(.secondary) + Text(count).bold()
+                Text("\(Text("\(when) · ").foregroundStyle(.secondary))\(Text(count).bold())")
             } else {
                 Text("Tap a bar to see its count.").foregroundStyle(.secondary)
             }
