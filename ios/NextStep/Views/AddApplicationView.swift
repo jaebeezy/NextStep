@@ -94,14 +94,19 @@ struct AddApplicationView: View {
                 }
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Clear", systemImage: "xmark") {
+                        // Put the keyboard away now, so confirming only has to swap the values.
+                        UIApplication.shared.endEditing()
                         if draft.hasChanges { confirmingClear = true } else { reset() }
                     }
-                    .confirmationDialog("Clear this application?", isPresented: $confirmingClear,
-                                        titleVisibility: .visible) {
-                        Button("Clear Form", role: .destructive) { reset() }
-                    } message: {
-                        Text("Everything you've entered will be removed.")
-                    }
+                }
+            }
+            // A bottom sheet, not .confirmationDialog: on iOS 26 the dialog is a popover
+            // that shrinks back into its anchor, and the form behind doesn't show the
+            // cleared fields until that animation ends, about a second later.
+            .sheet(isPresented: $confirmingClear) {
+                ClearConfirmationSheet {
+                    reset()
+                    confirmingClear = false
                 }
             }
             .sensoryFeedback(.success, trigger: savedCount)
@@ -119,8 +124,7 @@ struct AddApplicationView: View {
 
     /// Ends editing first: a field being edited keeps showing its old text otherwise.
     private func reset() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
-                                        to: nil, from: nil, for: nil)
+        UIApplication.shared.endEditing()
         draft = ApplicationDraft()
     }
 
@@ -141,6 +145,35 @@ struct AddApplicationView: View {
                 saveError = error.localizedDescription
             }
         }
+    }
+}
+
+/// Asks before throwing away what's been typed into the Add form.
+private struct ClearConfirmationSheet: View {
+    var onClear: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Text("Clear this application?")
+                .font(.headline)
+            Text("Everything you've entered will be removed.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            VStack(spacing: 8) {
+                Button("Clear Form", action: onClear)
+                    .buttonStyle(.glassProminent)
+                    .tint(.red)
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .buttonStyle(.glass)
+            }
+            .controlSize(.large)
+            .buttonSizing(.flexible)
+            .padding(.top, 8)
+        }
+        .padding(.horizontal, 24)
+        .presentationDetents([.height(230)])
     }
 }
 
@@ -182,8 +215,7 @@ struct ApplicationFormFields: View {
                     Label(name, systemImage: "building.2")
                 }
             }
-            DatePicker("Applied", selection: $draft.appliedAt, in: ...latestAppliedDate,
-                       displayedComponents: .date)
+            CustomClosableDatePicker(title: "Applied", selection: $draft.appliedAt, range: ...latestAppliedDate)
         } header: {
             Text("Role").id(topID)
         }
