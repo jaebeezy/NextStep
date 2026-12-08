@@ -1,15 +1,17 @@
 import Foundation
 
-/// One row of the `application_overview` view: an application plus its
-/// derived timing and status. This is what the list and detail screens show.
-nonisolated struct ApplicationSummary: Decodable, Identifiable, Hashable, Sendable {
+/// One application as the app shows it: its details plus the timing and
+/// status derived from its timeline. A plain domain value: the data layer
+/// builds it from the on-device cache, which syncs from `application_sync`.
+nonisolated struct ApplicationSummary: Identifiable, Hashable, Sendable {
     let id: UUID
     let companyName: String
     let roleTitle: String
     let level: String?
     let source: JobSource?
     let status: ApplicationStatus
-    /// Same as `status`, except old silent applications read as `.ghosted`.
+    /// Same as `status`, except old silent applications read as `.ghosted`
+    /// (see `ApplicationRules.displayStatus`).
     let displayStatus: ApplicationStatus
     let appliedAt: Date?
     let firstResponseAt: Date?
@@ -24,24 +26,6 @@ nonisolated struct ApplicationSummary: Decodable, Identifiable, Hashable, Sendab
     let jobUrl: String?
     let notes: String?
     let createdAt: Date
-
-    enum CodingKeys: String, CodingKey {
-        case id, level, source, status, location, notes
-        case companyName = "company_name"
-        case roleTitle = "role_title"
-        case displayStatus = "display_status"
-        case appliedAt = "applied_at"
-        case firstResponseAt = "first_response_at"
-        case daysToResponse = "days_to_response"
-        case lastEventAt = "last_event_at"
-        case workMode = "work_mode"
-        case salaryMin = "salary_min"
-        case salaryMax = "salary_max"
-        case salaryCurrency = "salary_currency"
-        case salaryPeriod = "salary_period"
-        case jobUrl = "job_url"
-        case createdAt = "created_at"
-    }
 
     /// "$150K–$180K /yr", or nil when no salary was given.
     var salaryText: String? {
@@ -67,7 +51,7 @@ nonisolated struct ApplicationSummary: Decodable, Identifiable, Hashable, Sendab
 }
 
 /// The single row of `dashboard_stats` for the signed-in user.
-nonisolated struct DashboardStats: Decodable, Sendable {
+nonisolated struct DashboardStats: Codable, Equatable, Sendable {
     let totalApplied: Int
     let activePipeline: Int
     let responseRate: Double?
@@ -90,32 +74,23 @@ nonisolated struct DashboardStats: Decodable, Sendable {
 }
 
 /// One band of the Sankey diagram, from `funnel_links`.
-nonisolated struct FunnelLink: Decodable, Hashable, Sendable {
+nonisolated struct FunnelLink: Codable, Hashable, Sendable {
     let source: String
     let target: String
     let value: Int
 }
 
-/// One row of the `event` table: a step on an application's timeline.
-nonisolated struct TimelineEvent: Decodable, Identifiable, Sendable {
+/// A step on an application's timeline.
+nonisolated struct TimelineEvent: Identifiable, Hashable, Sendable {
     let id: UUID
     let kind: EventKind
     let occurredAt: Date
     let note: String?
-
-    enum CodingKeys: String, CodingKey {
-        case id, kind, note
-        case occurredAt = "occurred_at"
-    }
 }
 
-// MARK: - Writes
-
-/// Arguments of the `log_application` and `update_application` database
-/// functions, which share their parameter names. Nil values are left out of
-/// the JSON, so the function's own defaults apply (null for every optional
-/// field, which is how an edit clears one).
-nonisolated struct LogApplicationParams: Encodable, Sendable {
+/// What the add and edit forms save: an application's editable details.
+/// Optional fields left nil are cleared on an edit.
+nonisolated struct ApplicationInput: Equatable, Sendable {
     let id: UUID
     let companyName: String
     let roleTitle: String
@@ -130,53 +105,4 @@ nonisolated struct LogApplicationParams: Encodable, Sendable {
     let jobUrl: String?
     let source: JobSource?
     let notes: String?
-
-    enum CodingKeys: String, CodingKey {
-        case id = "p_id"
-        case companyName = "p_company_name"
-        case roleTitle = "p_role_title"
-        case appliedAt = "p_applied_at"
-        case level = "p_level"
-        case location = "p_location"
-        case workMode = "p_work_mode"
-        case salaryMin = "p_salary_min"
-        case salaryMax = "p_salary_max"
-        case salaryCurrency = "p_salary_currency"
-        case salaryPeriod = "p_salary_period"
-        case jobUrl = "p_job_url"
-        case source = "p_source"
-        case notes = "p_notes"
-    }
-}
-
-nonisolated struct NewEvent: Encodable, Sendable {
-    let applicationId: UUID
-    let kind: EventKind
-    let actor: String
-    let occurredAt: Date
-    let roundId: UUID?
-
-    enum CodingKeys: String, CodingKey {
-        case kind, actor
-        case applicationId = "application_id"
-        case occurredAt = "occurred_at"
-        case roundId = "round_id"
-    }
-}
-
-nonisolated struct NewRound: Encodable, Sendable {
-    let applicationId: UUID
-    let sequence: Int
-    let type: RoundType
-    let scheduledAt: Date
-
-    enum CodingKeys: String, CodingKey {
-        case sequence, type
-        case applicationId = "application_id"
-        case scheduledAt = "scheduled_at"
-    }
-}
-
-nonisolated struct RoundID: Decodable, Sendable {
-    let id: UUID
 }

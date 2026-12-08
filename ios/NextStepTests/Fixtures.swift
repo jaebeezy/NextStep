@@ -54,3 +54,38 @@ var utcCalendar: Calendar {
     calendar.firstWeekday = 1
     return calendar
 }
+
+/// A row of `application_sync` as the server would send it.
+func makeSyncRow(
+    id: UUID = UUID(),
+    company: String = "Acme",
+    role: String = "iOS Engineer",
+    status: ApplicationStatus = .applied,
+    appliedAt: Date? = date("2026-12-01"),
+    firstResponseAt: Date? = nil,
+    lastEventAt: Date? = nil,
+    ghostAfterDays: Int = 21,
+    deletedAt: Date? = nil,
+    changedAt: Date = date("2026-12-01")
+) -> ApplicationSyncRow {
+    ApplicationSyncRow(
+        id: id, companyName: company, roleTitle: role, level: nil, source: nil, status: status,
+        appliedAt: appliedAt, firstResponseAt: firstResponseAt, daysToResponse: nil,
+        lastEventAt: lastEventAt ?? appliedAt, location: nil, workMode: nil,
+        salaryMin: nil, salaryMax: nil, salaryCurrency: "USD", salaryPeriod: .year,
+        jobUrl: nil, notes: nil, createdAt: appliedAt ?? changedAt,
+        ghostAfterDays: ghostAfterDays, deletedAt: deletedAt, syncUpdatedAt: changedAt)
+}
+
+/// A row of `event` as the server would send it.
+func makeEventRow(
+    id: UUID = UUID(),
+    applicationID: UUID,
+    kind: EventKind = .applied,
+    occurredAt: Date = date("2026-12-01"),
+    deletedAt: Date? = nil,
+    changedAt: Date = date("2026-12-01")
+) -> EventSyncRow {
+    EventSyncRow(id: id, applicationId: applicationID, kind: kind, occurredAt: occurredAt,
+                 note: nil, updatedAt: changedAt, deletedAt: deletedAt)
+}

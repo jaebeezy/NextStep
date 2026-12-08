@@ -38,5 +38,12 @@ struct RootView: View {
             }
         }
         .animation(.default, value: auth.state)
+        // Signed out: remove this account's data from the device.
+        .onChange(of: auth.state) { _, state in
+            if state == .signedOut {
+                try? CachedApplicationRepository(remote: SupabaseApplicationRemote(),
+                                                 container: AppDataStore.shared).clear()
+            }
+        }
     }
 }

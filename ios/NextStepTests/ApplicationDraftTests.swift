@@ -51,7 +51,7 @@ struct ApplicationDraftTests {
         #expect(draft.problem == nil)
     }
 
-    @Test func paramsTrimTextAndDropEmptyFields() {
+    @Test func inputTrimsTextAndDropsEmptyFields() {
         var draft = validDraft()
         draft.roleTitle = "  iOS Engineer  "
         draft.companyName = " Acme\n"
@@ -60,20 +60,20 @@ struct ApplicationDraftTests {
         draft.salaryPeriod = .hour
         draft.salaryMin = "85"
 
-        let params = draft.params
-        #expect(params.roleTitle == "iOS Engineer")
-        #expect(params.companyName == "Acme")
-        #expect(params.location == nil)
-        #expect(params.notes == nil)
-        #expect(params.salaryMin == 85)
-        #expect(params.salaryMax == nil)
-        #expect(params.salaryPeriod == .hour)
+        let input = draft.input
+        #expect(input.roleTitle == "iOS Engineer")
+        #expect(input.companyName == "Acme")
+        #expect(input.location == nil)
+        #expect(input.notes == nil)
+        #expect(input.salaryMin == 85)
+        #expect(input.salaryMax == nil)
+        #expect(input.salaryPeriod == .hour)
     }
 
     /// The id makes a retried save idempotent, so it must not change between reads.
     @Test func idIsStableForOneDraftAndNewForTheNext() {
         let draft = validDraft()
-        #expect(draft.params.id == draft.params.id)
+        #expect(draft.input.id == draft.input.id)
         #expect(ApplicationDraft().id != ApplicationDraft().id)
     }
 }
@@ -89,13 +89,13 @@ struct EditDraftTests {
         jobUrl: nil, notes: "Referred by Sam", createdAt: .now)
 
     @Test func startsFromTheSavedApplication() {
-        let params = ApplicationDraft(saved).params
-        #expect(params.id == saved.id)
-        #expect(params.companyName == "Acme" && params.roleTitle == "iOS Engineer")
-        #expect(params.appliedAt == saved.appliedAt)
-        #expect(params.salaryMin == 150_000 && params.salaryMax == nil && params.salaryCurrency == "CAD")
-        #expect(params.location == "Remote" && params.workMode == .remote && params.source == .referral)
-        #expect(params.level == nil && params.jobUrl == nil && params.notes == "Referred by Sam")
+        let input = ApplicationDraft(saved).input
+        #expect(input.id == saved.id)
+        #expect(input.companyName == "Acme" && input.roleTitle == "iOS Engineer")
+        #expect(input.appliedAt == saved.appliedAt)
+        #expect(input.salaryMin == 150_000 && input.salaryMax == nil && input.salaryCurrency == "CAD")
+        #expect(input.location == "Remote" && input.workMode == .remote && input.source == .referral)
+        #expect(input.level == nil && input.jobUrl == nil && input.notes == "Referred by Sam")
     }
 
     @Test func noEditsUntilSomethingChanges() {

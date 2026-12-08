@@ -133,8 +133,48 @@ ok(await throws(`select update_application($1, 'Globex', 'Senior Engineer', '202
 ok((await q(`select status from application where id = $1`, [EDIT]))[0].status === 'screening',
    'status unchanged after the rejected edit');
 
+// application_sync: the delta-sync feed for the iOS cache
+const syncRow = async id => (await q(`select * from application_sync where id = $1`, [id]))[0];
+let s0 = await syncRow(EDIT);
+ok(s0 && s0.company_name === 'Globex' && s0.status === 'screening' && s0.deleted_at === null,
+   'application_sync has the live application');
+ok(new Date(s0.applied_at).toISOString() === '2026-10-28T15:00:00.000Z' && s0.first_response_at !== null,
+   'application_sync derives applied and first-response times');
+ok(s0.ghost_after_days === 21, 'application_sync carries the ghosting threshold');
+ok(new Date(s0.sync_updated_at) >= new Date((await q(`select updated_at from application where id = $1`, [EDIT]))[0].updated_at),
+   'sync_updated_at is at least the application updated_at');
+
+await q(`insert into event (application_id, kind, actor, note) values ($1, 'note', 'me', 'called them')`, [EDIT]);
+let s1 = await syncRow(EDIT);
+ok(new Date(s1.sync_updated_at) > new Date(s0.sync_updated_at), 'adding a note moves sync_updated_at');
+ok(new Date(s1.last_event_at) > new Date(s0.last_event_at), 'adding a note moves last_event_at');
+
+await q(`update company set name = 'Globex Corp' where lower(name) = 'globex'`);
+let s2 = await syncRow(EDIT);
+ok(s2.company_name === 'Globex Corp' && new Date(s2.sync_updated_at) > new Date(s1.sync_updated_at),
+   'renaming the company moves sync_updated_at');
+
+const [{ id: NOTE }] = await q(`select id from event where application_id = $1 and kind = 'note'`, [EDIT]);
+await q(`update event set deleted_at = now() where id = $1`, [NOTE]);
+let s3 = await syncRow(EDIT);
+ok(new Date(s3.sync_updated_at) > new Date(s2.sync_updated_at), 'deleting an event moves sync_updated_at');
+
+const GONE = '44444444-4444-4444-4444-444444444444';
+await q(`select log_application('Hooli', 'Engineer', p_id => $1)`, [GONE]);
+await q(`update application set deleted_at = now() where id = $1`, [GONE]);
+const gone = await syncRow(GONE);
+ok(gone && gone.deleted_at !== null, 'application_sync keeps soft-deleted applications with deleted_at');
+ok((await q(`select count(*)::int n from application_overview where id = $1`, [GONE]))[0].n === 0,
+   'application_overview still hides them');
+
+const cursor = s3.sync_updated_at;
+const changed = await q(`select id from application_sync where sync_updated_at >= $1`, [cursor]);
+ok(changed.some(r => r.id === GONE) && changed.some(r => r.id === EDIT) && !changed.some(r => r.id === APP),
+   'filtering on the cursor returns only rows changed since');
+
 // Cross-user references
 await as(B);
+ok((await q(`select count(*)::int n from application_sync`))[0].n === 0, 'B cannot see A rows in application_sync');
 ok(await throws(`select update_application($1, 'Mine', 'Mine', now())`, [EDIT], /not found/),
    'another user cannot edit the application');
 const [{ id: DOC_B }] = await q(`insert into document (label) values ('B resume') returning id`);
@@ -149,6 +189,7 @@ ok(await throws(`insert into contact (name, company_id) values ('x', $1)`, [COMP
 await as(null, 'anon');
 ok(await throws(`select log_application('X', 'Y')`, [], /permission denied/), 'anon cannot call log_application');
 ok(await throws(`select update_application($1, 'X', 'Y', now())`, [EDIT], /permission denied/), 'anon cannot call update_application');
+ok(await throws(`select * from application_sync`, [], /permission denied/), 'anon cannot read application_sync');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

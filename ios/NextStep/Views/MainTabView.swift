@@ -6,8 +6,10 @@ enum AppTab: Hashable {
 
 /// The signed-in app: a standard tab bar, which iOS 26 draws in Liquid Glass.
 struct MainTabView: View {
-    @State private var store = JobStore()
+    @State private var store = JobStore(repository: CachedApplicationRepository(
+        remote: SupabaseApplicationRemote(), container: AppDataStore.shared))
     @State private var tab: AppTab = .add
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         @Bindable var store = store
@@ -23,7 +25,11 @@ struct MainTabView: View {
             }
         }
         .environment(store)
-        .task { await store.refresh() }
+        // Cached data first, then a sync; again whenever the app comes back.
+        .task { await store.load() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await store.refresh() } }
+        }
         .alert("Something went wrong",
                isPresented: Binding(get: { store.errorMessage != nil },
                                     set: { if !$0 { store.errorMessage = nil } })) {

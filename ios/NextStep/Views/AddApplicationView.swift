@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// What the add or edit form is editing, before it becomes a `LogApplicationParams`.
+/// What the add or edit form is editing, before it becomes an `ApplicationInput`.
 struct ApplicationDraft: Equatable {
     var roleTitle = ""
     var companyName = ""
@@ -43,8 +43,8 @@ struct ApplicationDraft: Equatable {
         return nil
     }
 
-    var params: LogApplicationParams {
-        LogApplicationParams(
+    var input: ApplicationInput {
+        ApplicationInput(
             id: id,
             companyName: companyName.trimmed,
             roleTitle: roleTitle.trimmed,
@@ -133,7 +133,7 @@ struct AddApplicationView: View {
         Task {
             defer { isSaving = false }
             do {
-                try await store.logApplication(draft.params)
+                try await store.logApplication(draft.input)
                 reset()
                 savedCount += 1
                 onSaved()

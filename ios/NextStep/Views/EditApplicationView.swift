@@ -72,7 +72,7 @@ struct EditApplicationView: View {
         Task {
             defer { isSaving = false }
             do {
-                try await store.updateApplication(draft.params)
+                try await store.updateApplication(draft.input)
                 dismiss()
             } catch {
                 saveError = error.localizedDescription

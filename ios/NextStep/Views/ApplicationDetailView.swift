@@ -6,7 +6,6 @@ struct ApplicationDetailView: View {
     @Environment(JobStore.self) private var store
     let applicationID: UUID
 
-    @State private var events: [TimelineEvent] = []
     @State private var isWorking = false
     @State private var errorMessage: String?
     @State private var showingInterviewSheet = false
@@ -15,6 +14,9 @@ struct ApplicationDetailView: View {
     private var application: ApplicationSummary? {
         store.applications.first { $0.id == applicationID }
     }
+
+    /// From the on-device cache; updates by itself after every sync.
+    private var events: [TimelineEvent] { store.events(for: applicationID) }
 
     /// The applied date can't move past the first later step on the timeline.
     private var latestAppliedDate: Date {
@@ -31,15 +33,13 @@ struct ApplicationDetailView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .task { await loadEvents() }
         .sheet(isPresented: $showingInterviewSheet) {
             InterviewSheet { type, date in
                 perform { try await store.scheduleRound(type, at: date, for: applicationID) }
             }
             .presentationDetents([.medium])
         }
-        // An edit can move the "Applied" event, so reload the timeline afterwards.
-        .sheet(item: $editing, onDismiss: { Task { await loadEvents() } }) { app in
+        .sheet(item: $editing) { app in
             EditApplicationView(application: app, latestAppliedDate: latestAppliedDate)
         }
         .alert("Couldn't update", isPresented: Binding(get: { errorMessage != nil },
@@ -149,19 +149,9 @@ struct ApplicationDetailView: View {
             defer { isWorking = false }
             do {
                 try await action()
-                await loadEvents()
             } catch {
                 errorMessage = error.localizedDescription
             }
-        }
-    }
-
-    private func loadEvents() async {
-        do {
-            events = try await store.events(for: applicationID)
-        } catch is CancellationError {
-        } catch {
-            errorMessage = error.localizedDescription
         }
     }
 }

@@ -9,29 +9,20 @@ struct CodingTests {
     private let decoder = PostgrestClient.Configuration.jsonDecoder
     private let encoder = PostgrestClient.Configuration.jsonEncoder
 
-    @Test func decodesAnOverviewRow() throws {
+    @Test func decodesASyncRow() throws {
         let json = """
         [{
           "id": "8b0f3a2e-4c1d-4f6a-9e2b-1a2b3c4d5e6f",
           "user_id": "00000000-0000-0000-0000-00000000000a",
-          "company_id": "11111111-1111-1111-1111-111111111111",
           "company_name": "Acme",
           "role_title": "iOS Engineer",
           "level": null,
           "source": "company_site",
-          "resume_id": null,
           "status": "applied",
-          "display_status": "ghosted",
           "applied_at": "2026-11-01T17:00:00+00:00",
           "first_response_at": null,
-          "first_positive_at": null,
           "days_to_response": null,
-          "got_response": false,
-          "got_positive_response": false,
-          "reached_interview": false,
-          "reached_offer": false,
           "last_event_at": "2026-11-01T17:00:00.123456+00:00",
-          "is_mature": true,
           "location": "Remote",
           "work_mode": "remote",
           "salary_min": 150000,
@@ -40,19 +31,39 @@ struct CodingTests {
           "salary_period": "year",
           "job_url": null,
           "notes": null,
-          "created_at": "2026-11-01T17:00:05.5+00:00"
+          "created_at": "2026-11-01T17:00:05.5+00:00",
+          "ghost_after_days": 21,
+          "deleted_at": null,
+          "sync_updated_at": "2026-12-08T09:15:42.987654+00:00"
         }]
         """
-        let rows = try decoder.decode([ApplicationSummary].self, from: Data(json.utf8))
-        let app = try #require(rows.first)
-        #expect(app.companyName == "Acme")
-        #expect(app.status == .applied)
-        #expect(app.displayStatus == .ghosted)
-        #expect(app.source == .companySite)
-        #expect(app.workMode == .remote)
-        #expect(app.salaryMin == 150_000)
-        #expect(app.salaryMax == nil)
-        #expect(app.appliedAt == date("2026-11-01").addingTimeInterval(5 * 3600))
+        let rows = try decoder.decode([ApplicationSyncRow].self, from: Data(json.utf8))
+        let row = try #require(rows.first)
+        #expect(row.companyName == "Acme")
+        #expect(row.status == .applied)
+        #expect(row.source == .companySite)
+        #expect(row.workMode == .remote)
+        #expect(row.salaryMin == 150_000)
+        #expect(row.salaryMax == nil)
+        #expect(row.ghostAfterDays == 21)
+        #expect(row.deletedAt == nil)
+        #expect(row.appliedAt == date("2026-11-01").addingTimeInterval(5 * 3600))
+        #expect(row.syncUpdatedAt > date("2026-12-07"))
+    }
+
+    @Test func decodesASoftDeletedSyncRow() throws {
+        let json = """
+        {"id": "8b0f3a2e-4c1d-4f6a-9e2b-1a2b3c4d5e6f", "company_name": null, "role_title": "x",
+         "level": null, "source": null, "status": "applied", "applied_at": null,
+         "first_response_at": null, "days_to_response": null, "last_event_at": null,
+         "location": null, "work_mode": null, "salary_min": null, "salary_max": null,
+         "salary_currency": "USD", "salary_period": "year", "job_url": null, "notes": null,
+         "created_at": "2026-11-01T17:00:00+00:00", "ghost_after_days": 21,
+         "deleted_at": "2026-12-08T09:00:00+00:00", "sync_updated_at": "2026-12-08T09:00:00+00:00"}
+        """
+        let row = try decoder.decode(ApplicationSyncRow.self, from: Data(json.utf8))
+        #expect(row.deletedAt != nil)
+        #expect(row.companyName == nil)
     }
 
     @Test func decodesDashboardStatsWithMissingRates() throws {
@@ -69,25 +80,28 @@ struct CodingTests {
         #expect(stats.interviewRate == 0.25)
     }
 
-    @Test func decodesTimelineEvents() throws {
+    @Test func decodesEventSyncRows() throws {
         let json = """
-        [{"id": "8b0f3a2e-4c1d-4f6a-9e2b-1a2b3c4d5e6f", "kind": "round_scheduled",
-          "occurred_at": "2026-12-07T19:09:00+00:00", "note": null}]
+        [{"id": "8b0f3a2e-4c1d-4f6a-9e2b-1a2b3c4d5e6f",
+          "application_id": "11111111-1111-1111-1111-111111111111", "kind": "round_scheduled",
+          "occurred_at": "2026-12-07T19:09:00+00:00", "note": null,
+          "updated_at": "2026-12-07T19:09:01.5+00:00", "deleted_at": null}]
         """
-        let events = try decoder.decode([TimelineEvent].self, from: Data(json.utf8))
+        let events = try decoder.decode([EventSyncRow].self, from: Data(json.utf8))
         #expect(events.first?.kind == .roundScheduled)
+        #expect(events.first?.deletedAt == nil)
     }
 
     /// Every argument name must match `log_application`'s parameters, and
     /// blank optionals must be left out so the database defaults apply.
-    @Test func logApplicationParamsMatchTheDatabaseFunction() throws {
-        let params = LogApplicationParams(
+    @Test func applicationParamsMatchTheDatabaseFunction() throws {
+        let input = ApplicationInput(
             id: UUID(), companyName: "Acme", roleTitle: "iOS Engineer",
             appliedAt: date("2026-12-07"), level: nil, location: nil, workMode: .hybrid,
             salaryMin: 150_000, salaryMax: nil, salaryCurrency: "USD", salaryPeriod: .year,
             jobUrl: nil, source: .referral, notes: nil)
 
-        let data = try encoder.encode(params)
+        let data = try encoder.encode(ApplicationParams(input))
         let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
 
         #expect(Set(object.keys) == [
