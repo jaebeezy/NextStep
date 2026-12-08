@@ -35,6 +35,39 @@ struct CachedApplicationRepositoryTests {
         #expect(snapshot.lastSyncedAt == clock)
     }
 
+    @Test func anInterviewKeepsItsTypeInTheCache() async throws {
+        let app = makeSyncRow(company: "Acme")
+        var interview = makeEventRow(applicationID: app.id, kind: .roundScheduled)
+        interview.roundType = .technical
+        remote.applicationRows = [app]
+        remote.eventRows = [interview]
+        _ = try await makeRepository().sync()
+
+        // Read back by a fresh repository, so it comes from the store.
+        let snapshot = try makeRepository().cached()
+
+        #expect(snapshot.events[app.id]?.first?.roundType == .technical)
+    }
+
+    @Test func aStoreFromBeforeInterviewTypesDownloadsEveryEventOnce() async throws {
+        remote.eventRows = [makeEventRow(applicationID: UUID(), changedAt: date("2026-12-05"))]
+        let repository = makeRepository()
+        _ = try await repository.sync()
+        // Make the store look like one written by the previous version.
+        let context = ModelContext(container)
+        let state = try #require(try context.fetch(FetchDescriptor<SyncState>()).first)
+        state.eventsFormat = nil
+        try context.save()
+
+        _ = try await repository.sync()
+        _ = try await repository.sync()
+
+        let sinces = remote.eventRequests.map(\.since)
+        #expect(sinces.count == 3)
+        #expect(sinces[1] == nil)
+        #expect(sinces[2] != nil)
+    }
+
     @Test func laterSyncsAskOnlyForChangesSinceTheCursor() async throws {
         let changed = date("2026-12-05")
         remote.applicationRows = [makeSyncRow(changedAt: date("2026-12-01")), makeSyncRow(changedAt: changed)]

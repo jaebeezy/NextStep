@@ -26,7 +26,7 @@ final class SupabaseApplicationRemote: ApplicationRemote {
 
     func events(changedSince since: Date?, offset: Int, limit: Int) async throws -> [EventSyncRow] {
         var query = client.from("event")
-            .select("id, application_id, kind, occurred_at, note, updated_at, deleted_at")
+            .select("id, application_id, kind, occurred_at, note, updated_at, deleted_at, round:round_id(type)")
         if let since { query = query.gte("updated_at", value: since) }
         return try await query
             .order("updated_at")
@@ -67,14 +67,18 @@ final class SupabaseApplicationRemote: ApplicationRemote {
 
     /// Creates the next interview round and its "round_scheduled" event.
     func scheduleRound(_ type: RoundType, at date: Date, for applicationID: UUID) async throws {
-        let existing: [RoundID] = try await client.from("round")
-            .select("id")
+        // Numbered after the highest live round, not the count: once a round is
+        // deleted, the count would reuse a number that's still taken.
+        let last: [RoundSequence] = try await client.from("round")
+            .select("sequence")
             .eq("application_id", value: applicationID)
             .is("deleted_at", value: nil)
+            .order("sequence", ascending: false)
+            .limit(1)
             .execute()
             .value
         let round: RoundID = try await client.from("round")
-            .insert(NewRound(applicationId: applicationID, sequence: existing.count + 1,
+            .insert(NewRound(applicationId: applicationID, sequence: (last.first?.sequence ?? 0) + 1,
                              type: type, scheduledAt: date))
             .select("id")
             .single()
@@ -84,6 +88,49 @@ final class SupabaseApplicationRemote: ApplicationRemote {
             .insert(NewEvent(applicationId: applicationID, kind: .roundScheduled, actor: "company",
                              occurredAt: date, roundId: round.id))
             .execute()
+    }
+
+    /// Moves the round first, so the event's update (which recomputes the
+    /// status, and a recruiter screen counts differently) sees the round
+    /// already in place. The event's update also bumps its `updated_at`, so
+    /// a change of type alone still reaches other devices' syncs.
+    func updateEvent(_ eventID: UUID, at date: Date, roundType: RoundType?) async throws {
+        if let roundID = try await roundID(of: eventID) {
+            try await client.from("round")
+                .update(RoundPatch(scheduledAt: date, type: roundType))
+                .eq("id", value: roundID)
+                .execute()
+        }
+        try await client.from("event")
+            .update(["occurred_at": date])
+            .eq("id", value: eventID)
+            .execute()
+    }
+
+    func deleteEvent(_ eventID: UUID) async throws {
+        let roundID = try await roundID(of: eventID)
+        let now = Date()
+        try await client.from("event")
+            .update(["deleted_at": now])
+            .eq("id", value: eventID)
+            .execute()
+        if let roundID {
+            try await client.from("round")
+                .update(["deleted_at": now])
+                .eq("id", value: roundID)
+                .execute()
+        }
+    }
+
+    /// The interview round an event belongs to, if any. Rounds aren't cached
+    /// on the device, so this asks the server.
+    private func roundID(of eventID: UUID) async throws -> UUID? {
+        let rows: [EventRound] = try await client.from("event")
+            .select("round_id")
+            .eq("id", value: eventID)
+            .execute()
+            .value
+        return rows.first?.roundId
     }
 }
 
@@ -164,4 +211,33 @@ nonisolated struct NewRound: Encodable, Sendable {
 
 nonisolated struct RoundID: Decodable, Sendable {
     let id: UUID
+}
+
+/// A round's new time and, when given, its new type.
+nonisolated struct RoundPatch: Encodable, Sendable {
+    let scheduledAt: Date
+    let type: RoundType?
+
+    enum CodingKeys: String, CodingKey {
+        case type
+        case scheduledAt = "scheduled_at"
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(scheduledAt, forKey: .scheduledAt)
+        try c.encodeIfPresent(type, forKey: .type)
+    }
+}
+
+nonisolated struct RoundSequence: Decodable, Sendable {
+    let sequence: Int
+}
+
+nonisolated struct EventRound: Decodable, Sendable {
+    let roundId: UUID?
+
+    enum CodingKeys: String, CodingKey {
+        case roundId = "round_id"
+    }
 }

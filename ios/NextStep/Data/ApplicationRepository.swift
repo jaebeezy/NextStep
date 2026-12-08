@@ -29,6 +29,11 @@ protocol ApplicationRepository: AnyObject {
     func updateApplication(_ input: ApplicationInput) async throws
     func logEvent(_ kind: EventKind, for applicationID: UUID, at date: Date) async throws
     func scheduleRound(_ type: RoundType, at date: Date, for applicationID: UUID) async throws
+    /// Moves a step to another date; an interview's round moves with it and,
+    /// when `roundType` is given, takes that type.
+    func updateEvent(_ eventID: UUID, at date: Date, roundType: RoundType?) async throws
+    /// Removes a step (soft delete, so it syncs); an interview's round goes with it.
+    func deleteEvent(_ eventID: UUID) async throws
 
     /// Deletes everything stored on the device (on sign-out).
     func clear() throws

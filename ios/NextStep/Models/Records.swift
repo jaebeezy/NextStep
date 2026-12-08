@@ -86,6 +86,8 @@ nonisolated struct TimelineEvent: Identifiable, Hashable, Sendable {
     let kind: EventKind
     let occurredAt: Date
     let note: String?
+    /// For an interview: which kind of round it is.
+    var roundType: RoundType? = nil
 }
 
 /// What the add and edit forms save: an application's editable details.

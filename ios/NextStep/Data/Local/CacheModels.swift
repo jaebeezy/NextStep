@@ -102,6 +102,7 @@ final class CachedEvent {
     var kindRaw: String
     var occurredAt: Date
     var note: String?
+    var roundTypeRaw: String?
 
     init(_ row: EventSyncRow) {
         id = row.id
@@ -109,6 +110,7 @@ final class CachedEvent {
         kindRaw = row.kind.rawValue
         occurredAt = row.occurredAt
         note = row.note
+        roundTypeRaw = row.roundType?.rawValue
     }
 
     func update(from row: EventSyncRow) {
@@ -116,11 +118,13 @@ final class CachedEvent {
         kindRaw = row.kind.rawValue
         occurredAt = row.occurredAt
         note = row.note
+        roundTypeRaw = row.roundType?.rawValue
     }
 
     var timelineEvent: TimelineEvent? {
         EventKind(rawValue: kindRaw).map {
-            TimelineEvent(id: id, kind: $0, occurredAt: occurredAt, note: note)
+            TimelineEvent(id: id, kind: $0, occurredAt: occurredAt, note: note,
+                          roundType: roundTypeRaw.flatMap(RoundType.init(rawValue:)))
         }
     }
 }
@@ -136,8 +140,14 @@ final class SyncState {
     var lastSyncedAt: Date?
     var statsJSON: Data?
     var funnelJSON: Data?
+    /// Which version of the event fields the cached events were synced with;
+    /// nil in stores from before this existed (version 1).
+    var eventsFormat: Int?
 
-    init() {}
+    /// 2: events carry their interview round's type.
+    static let currentEventsFormat = 2
+
+    init() { eventsFormat = Self.currentEventsFormat }
 }
 
 /// The app's SwiftData store.

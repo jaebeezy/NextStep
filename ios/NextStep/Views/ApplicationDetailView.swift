@@ -8,7 +8,7 @@ struct ApplicationDetailView: View {
 
     @State private var isWorking = false
     @State private var errorMessage: String?
-    @State private var showingInterviewSheet = false
+    @State private var eventSheet: EventSheetRequest?
     @State private var editing: ApplicationSummary?
 
     private var application: ApplicationSummary? {
@@ -33,9 +33,11 @@ struct ApplicationDetailView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showingInterviewSheet) {
-            InterviewSheet { type, date in
-                perform { try await store.scheduleRound(type, at: date, for: applicationID) }
+        .sheet(item: $eventSheet) { request in
+            EventSheet(request: request,
+                       range: ApplicationRules.eventDateRange(for: request.kind,
+                                                              appliedAt: application?.appliedAt)) { type, date in
+                save(request, type: type, date: date)
             }
             .presentationDetents([.medium])
         }
@@ -84,18 +86,15 @@ struct ApplicationDetailView: View {
                 Section("Notes") { Text(notes) }
             }
 
-            Section("Timeline") {
+            Section {
                 ForEach(events.reversed()) { event in
-                    Label {
-                        VStack(alignment: .leading) {
-                            Text(event.kind.title)
-                            Text(event.occurredAt.formatted(date: .abbreviated, time: .omitted))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    } icon: {
-                        Image(systemName: event.kind.systemImage)
-                    }
+                    timelineRow(event, app: app)
+                }
+            } header: {
+                Text("Timeline")
+            } footer: {
+                if events.count > 1 {
+                    Text("Touch and hold a step to edit or delete it.")
                 }
             }
         }
@@ -118,9 +117,7 @@ struct ApplicationDetailView: View {
         Menu {
             Section("From them") {
                 logButton(.response)
-                Button(EventKind.roundScheduled.title, systemImage: EventKind.roundScheduled.systemImage) {
-                    showingInterviewSheet = true
-                }
+                logButton(.roundScheduled)
                 logButton(.offerReceived)
                 logButton(.rejected)
             }
@@ -137,10 +134,73 @@ struct ApplicationDetailView: View {
         }
     }
 
+    /// Opens a sheet to date the step, today unless changed, so older
+    /// applications can be logged after the fact.
     private func logButton(_ kind: EventKind) -> some View {
         Button(kind.title, systemImage: kind.systemImage) {
-            perform { try await store.logEvent(kind, for: applicationID) }
+            eventSheet = EventSheetRequest(kind: kind, event: nil)
         }
+    }
+
+    /// A plain row: touch and hold for Edit and Delete, or swipe to delete.
+    /// The applied date is part of the application, so that row's Edit opens
+    /// the application's Edit screen.
+    private func timelineRow(_ event: TimelineEvent, app: ApplicationSummary) -> some View {
+        Label {
+            VStack(alignment: .leading) {
+                Text(event.kind.title)
+                Text(caption(for: event))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } icon: {
+            Image(systemName: event.kind.systemImage)
+                .foregroundStyle(event.kind == .rejected ? AnyShapeStyle(.red) : AnyShapeStyle(.tint))
+        }
+        .disabled(isWorking)
+        .contextMenu {
+            Button("Edit", systemImage: "pencil") {
+                if event.kind == .applied {
+                    editing = app
+                } else {
+                    eventSheet = EventSheetRequest(kind: event.kind, event: event)
+                }
+            }
+            if ApplicationRules.canDelete(event.kind) {
+                Button("Delete", systemImage: "trash", role: .destructive) { delete(event) }
+            }
+        }
+        .swipeActions {
+            if ApplicationRules.canDelete(event.kind) {
+                Button("Delete", systemImage: "trash", role: .destructive) { delete(event) }
+            }
+        }
+    }
+
+    /// The date, with an interview's type and time: "Technical · Dec 15, 2026 at 3:00 PM".
+    private func caption(for event: TimelineEvent) -> String {
+        guard event.kind == .roundScheduled else {
+            return event.occurredAt.formatted(date: .abbreviated, time: .omitted)
+        }
+        let when = event.occurredAt.formatted(date: .abbreviated, time: .shortened)
+        return event.roundType.map { "\($0.title) · \(when)" } ?? when
+    }
+
+    private func save(_ request: EventSheetRequest, type: RoundType, date: Date) {
+        perform {
+            if let event = request.event {
+                try await store.updateEvent(event.id, at: date,
+                                            roundType: event.kind == .roundScheduled ? type : nil)
+            } else if request.kind == .roundScheduled {
+                try await store.scheduleRound(type, at: date, for: applicationID)
+            } else {
+                try await store.logEvent(request.kind, for: applicationID, at: date)
+            }
+        }
+    }
+
+    private func delete(_ event: TimelineEvent) {
+        perform { try await store.deleteEvent(event.id) }
     }
 
     private func perform(_ action: @escaping () async throws -> Void) {
@@ -156,22 +216,46 @@ struct ApplicationDetailView: View {
     }
 }
 
-private struct InterviewSheet: View {
+/// Which timeline step a sheet is for: a new one of `kind`, or `event` to re-date.
+struct EventSheetRequest: Identifiable {
+    let id = UUID()
+    let kind: EventKind
+    let event: TimelineEvent?
+}
+
+/// Dates a timeline step: a new one (today unless changed) or an existing one.
+/// An interview also gets its type and a time.
+private struct EventSheet: View {
     @Environment(\.dismiss) private var dismiss
+    let request: EventSheetRequest
+    let range: ClosedRange<Date>
     var onSave: (RoundType, Date) -> Void
 
-    @State private var type: RoundType = .recruiterScreen
-    @State private var date = Date.now
+    @State private var type: RoundType
+    @State private var date: Date
+
+    init(request: EventSheetRequest, range: ClosedRange<Date>, onSave: @escaping (RoundType, Date) -> Void) {
+        self.request = request
+        self.range = range
+        self.onSave = onSave
+        _date = State(initialValue: (request.event?.occurredAt ?? .now).clamped(to: range))
+        _type = State(initialValue: request.event?.roundType ?? .recruiterScreen)
+    }
+
+    private var isInterview: Bool { request.kind == .roundScheduled }
 
     var body: some View {
         NavigationStack {
             Form {
-                Picker("Type", selection: $type) {
-                    ForEach(RoundType.allCases) { Text($0.title).tag($0) }
+                if isInterview {
+                    Picker("Type", selection: $type) {
+                        ForEach(RoundType.allCases) { Text($0.title).tag($0) }
+                    }
                 }
-                DatePicker("When", selection: $date)
+                CustomClosableDatePicker(title: isInterview ? "When" : "Date", selection: $date,
+                                         range: range, includesTime: isInterview)
             }
-            .navigationTitle("Interview Scheduled")
+            .navigationTitle(request.kind.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -179,11 +263,17 @@ private struct InterviewSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", systemImage: "checkmark") {
-                        onSave(type, date)
+                        onSave(type, date.clamped(to: range))
                         dismiss()
                     }
                 }
             }
         }
+    }
+}
+
+extension Date {
+    func clamped(to range: ClosedRange<Date>) -> Date {
+        Swift.min(Swift.max(self, range.lowerBound), range.upperBound)
     }
 }

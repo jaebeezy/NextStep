@@ -92,6 +92,38 @@ struct CodingTests {
         #expect(events.first?.deletedAt == nil)
     }
 
+    /// The event query embeds `round:round_id(type)`.
+    @Test func decodesAnInterviewsRoundType() throws {
+        let json = """
+        [{"id": "8b0f3a2e-4c1d-4f6a-9e2b-1a2b3c4d5e6f",
+          "application_id": "11111111-1111-1111-1111-111111111111", "kind": "round_scheduled",
+          "occurred_at": "2026-12-07T19:09:00+00:00", "note": null,
+          "updated_at": "2026-12-07T19:09:01.5+00:00", "deleted_at": null,
+          "round": {"type": "system_design"}},
+         {"id": "9b0f3a2e-4c1d-4f6a-9e2b-1a2b3c4d5e6f",
+          "application_id": "11111111-1111-1111-1111-111111111111", "kind": "round_scheduled",
+          "occurred_at": "2026-12-08T19:09:00+00:00", "note": null,
+          "updated_at": "2026-12-08T19:09:01.5+00:00", "deleted_at": null,
+          "round": {"type": "some_future_type"}},
+         {"id": "ab0f3a2e-4c1d-4f6a-9e2b-1a2b3c4d5e6f",
+          "application_id": "11111111-1111-1111-1111-111111111111", "kind": "response",
+          "occurred_at": "2026-12-06T19:09:00+00:00", "note": null,
+          "updated_at": "2026-12-06T19:09:01.5+00:00", "deleted_at": null, "round": null}]
+        """
+        let events = try decoder.decode([EventSyncRow].self, from: Data(json.utf8))
+        #expect(events.map(\.roundType) == [.systemDesign, nil, nil])
+    }
+
+    @Test func roundPatchLeavesTheTypeAloneWhenNotGiven() throws {
+        let encoder = JSONEncoder()
+        let moved = try JSONSerialization.jsonObject(
+            with: encoder.encode(RoundPatch(scheduledAt: .now, type: nil))) as? [String: Any]
+        let retyped = try JSONSerialization.jsonObject(
+            with: encoder.encode(RoundPatch(scheduledAt: .now, type: .technical))) as? [String: Any]
+        #expect(moved.map { Set($0.keys) } == ["scheduled_at"])
+        #expect(retyped?["type"] as? String == "technical")
+    }
+
     /// Every argument name must match `log_application`'s parameters, and
     /// blank optionals must be left out so the database defaults apply.
     @Test func applicationParamsMatchTheDatabaseFunction() throws {

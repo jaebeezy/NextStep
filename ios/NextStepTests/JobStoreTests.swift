@@ -86,6 +86,16 @@ struct JobStoreTests {
         #expect(store.applications.map(\.companyName) == ["Acme"])
     }
 
+    @Test func editingAndDeletingStepsSyncAfterEach() async throws {
+        let store = makeStore()
+
+        try await store.updateEvent(UUID(), at: clock)
+        try await store.deleteEvent(UUID())
+
+        #expect(repository.calls == ["updateEvent", "deleteEvent"])
+        #expect(repository.syncCount == 2)
+    }
+
     @Test func eventsComeFromTheSnapshot() async {
         let id = UUID()
         let event = TimelineEvent(id: UUID(), kind: .applied, occurredAt: clock, note: nil)

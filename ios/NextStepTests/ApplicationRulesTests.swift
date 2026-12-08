@@ -39,3 +39,32 @@ struct ApplicationRulesTests {
         #expect(status(lastEvent: nil) == .ghosted)   // created 2026-11-01
     }
 }
+
+/// When a timeline step can be dated, and which steps can be deleted.
+struct EventDateRuleTests {
+    let applied = date("2026-11-01")
+    let now = date("2026-12-08")
+
+    @Test func aReplyFallsBetweenApplyingAndNow() {
+        let range = ApplicationRules.eventDateRange(for: .response, appliedAt: applied, now: now)
+        #expect(range == applied...now)
+    }
+
+    @Test func anInterviewCanBeInTheFuture() {
+        let range = ApplicationRules.eventDateRange(for: .roundScheduled, appliedAt: applied, now: now)
+        #expect(range.lowerBound == applied)
+        #expect(range.contains(date("2027-01-15")))
+    }
+
+    @Test func withoutAnAppliedDateOnlyTheFutureIsOff() {
+        let range = ApplicationRules.eventDateRange(for: .rejected, appliedAt: nil, now: now)
+        #expect(range.contains(date("2020-01-01")))
+        #expect(!range.contains(date("2026-12-09")))
+    }
+
+    @Test func onlyTheAppliedStepStays() {
+        #expect(!ApplicationRules.canDelete(.applied))
+        #expect(ApplicationRules.canDelete(.response))
+        #expect(ApplicationRules.canDelete(.roundScheduled))
+    }
+}

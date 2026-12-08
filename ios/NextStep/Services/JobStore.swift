@@ -78,6 +78,19 @@ final class JobStore {
         await refresh(force: true)
     }
 
+    /// Moves a step to another date (and an interview to another type); the
+    /// database recomputes the status.
+    func updateEvent(_ eventID: UUID, at date: Date, roundType: RoundType? = nil) async throws {
+        try await repository.updateEvent(eventID, at: date, roundType: roundType)
+        await refresh(force: true)
+    }
+
+    /// Removes a step from the timeline; the database recomputes the status.
+    func deleteEvent(_ eventID: UUID) async throws {
+        try await repository.deleteEvent(eventID)
+        await refresh(force: true)
+    }
+
     private func show(_ snapshot: ApplicationSnapshot) {
         applications = snapshot.applications
         stats = snapshot.stats

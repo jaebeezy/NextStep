@@ -12,7 +12,7 @@ protocol ApplicationRemote: AnyObject {
     /// deleted ones included, ordered by `syncUpdatedAt` then id.
     func applications(changedSince since: Date?, offset: Int, limit: Int) async throws -> [ApplicationSyncRow]
     /// Rows of `event` changed at or after `since`, deleted ones included,
-    /// ordered by `updatedAt` then id.
+    /// ordered by `updatedAt` then id. An interview's row carries its round's type.
     func events(changedSince since: Date?, offset: Int, limit: Int) async throws -> [EventSyncRow]
     func dashboardStats() async throws -> DashboardStats?
     func funnel() async throws -> [FunnelLink]
@@ -21,6 +21,11 @@ protocol ApplicationRemote: AnyObject {
     func updateApplication(_ input: ApplicationInput) async throws
     func logEvent(_ kind: EventKind, for applicationID: UUID, at date: Date) async throws
     func scheduleRound(_ type: RoundType, at date: Date, for applicationID: UUID) async throws
+    /// Moves a step to another date; an interview's round moves with it and,
+    /// when `roundType` is given, takes that type.
+    func updateEvent(_ eventID: UUID, at date: Date, roundType: RoundType?) async throws
+    /// Removes a step (soft delete, so it syncs); an interview's round goes with it.
+    func deleteEvent(_ eventID: UUID) async throws
 }
 
 /// One row of the `application_sync` view, as the server sends it.
@@ -79,12 +84,35 @@ nonisolated struct EventSyncRow: Decodable, Equatable, Sendable {
     let note: String?
     let updatedAt: Date
     let deletedAt: Date?
+    /// An interview's round type, embedded from `round` as `{"type": ...}`.
+    var roundType: RoundType? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, kind, note
+        case id, kind, note, round
         case applicationId = "application_id"
         case occurredAt = "occurred_at"
         case updatedAt = "updated_at"
         case deletedAt = "deleted_at"
+    }
+
+    private struct EmbeddedRound: Decodable {
+        let type: String
+    }
+}
+
+nonisolated extension EventSyncRow {
+    /// In an extension so the memberwise init stays available.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        applicationId = try c.decode(UUID.self, forKey: .applicationId)
+        kind = try c.decode(EventKind.self, forKey: .kind)
+        occurredAt = try c.decode(Date.self, forKey: .occurredAt)
+        note = try c.decodeIfPresent(String.self, forKey: .note)
+        updatedAt = try c.decode(Date.self, forKey: .updatedAt)
+        deletedAt = try c.decodeIfPresent(Date.self, forKey: .deletedAt)
+        // A type this app doesn't know yet shows as no type, not a failed sync.
+        roundType = try c.decodeIfPresent(EmbeddedRound.self, forKey: .round)
+            .flatMap { RoundType(rawValue: $0.type) }
     }
 }

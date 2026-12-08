@@ -70,6 +70,12 @@ final class CachedApplicationRepository: ApplicationRepository {
         let state: SyncState
         if let existing = try existingState(), existing.ownerID == user {
             state = existing
+            // Cached events from before a format change lack newer fields
+            // (like interview types): download every event once more.
+            if (existing.eventsFormat ?? 1) < SyncState.currentEventsFormat {
+                existing.eventsCursor = nil
+                existing.eventsFormat = SyncState.currentEventsFormat
+            }
         } else {
             // First sync, or a different account signed in: start over empty.
             try wipe()
@@ -181,6 +187,14 @@ final class CachedApplicationRepository: ApplicationRepository {
 
     func scheduleRound(_ type: RoundType, at date: Date, for applicationID: UUID) async throws {
         try await remote.scheduleRound(type, at: date, for: applicationID)
+    }
+
+    func updateEvent(_ eventID: UUID, at date: Date, roundType: RoundType?) async throws {
+        try await remote.updateEvent(eventID, at: date, roundType: roundType)
+    }
+
+    func deleteEvent(_ eventID: UUID) async throws {
+        try await remote.deleteEvent(eventID)
     }
 
     // MARK: Housekeeping

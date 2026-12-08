@@ -66,6 +66,14 @@ final class MockApplicationRemote: ApplicationRemote {
         writes.append("scheduleRound")
     }
 
+    func updateEvent(_ eventID: UUID, at date: Date, roundType: RoundType?) async throws {
+        writes.append("updateEvent")
+    }
+
+    func deleteEvent(_ eventID: UUID) async throws {
+        writes.append("deleteEvent")
+    }
+
     private func page<Row>(_ rows: [Row], since: Date?, offset: Int, limit: Int,
                            key: (Row) -> (Date, UUID)) -> [Row] {
         let matching = rows
@@ -111,6 +119,14 @@ final class MockApplicationRepository: ApplicationRepository {
 
     func scheduleRound(_ type: RoundType, at date: Date, for applicationID: UUID) async throws {
         calls.append("scheduleRound")
+    }
+
+    func updateEvent(_ eventID: UUID, at date: Date, roundType: RoundType?) async throws {
+        calls.append("updateEvent")
+    }
+
+    func deleteEvent(_ eventID: UUID) async throws {
+        calls.append("deleteEvent")
     }
 
     func clear() throws {
