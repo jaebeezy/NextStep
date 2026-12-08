@@ -28,8 +28,10 @@ struct EditApplicationView: View {
     var body: some View {
         NavigationStack {
             Form {
+                PostingLinkSection(draft: $draft,
+                                   hint: "Add or change the posting link to update the details from it. You'll choose what to replace.")
                 ApplicationFormFields(draft: $draft, latestAppliedDate: latestAppliedDate,
-                                      failedSaves: failedSaves)
+                                      failedSaves: failedSaves, showsJobURL: false)
             }
             .navigationTitle("Edit Application")
             .navigationBarTitleDisplayMode(.inline)

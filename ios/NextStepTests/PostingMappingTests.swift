@@ -122,6 +122,52 @@ struct PostingMappingTests {
         #expect(filled == 1)
     }
 
+    // MARK: Changes for review
+
+    /// A saved application, as the Edit form opens it.
+    private var saved: ApplicationDraft {
+        var draft = ApplicationDraft()
+        draft.roleTitle = "senior accounting analyst"  // same as the posting, apart from case
+        draft.companyName = "Spotify AB"
+        draft.location = "Remote"
+        draft.source = .linkedin
+        draft.salaryMin = "80000"
+        draft.salaryMax = "90000"
+        return draft
+    }
+
+    @Test func changesListNewValuesAndWhatTheyReplace() {
+        let changes = saved.changes(from: posting, url: lever)
+        let byField = Dictionary(uniqueKeysWithValues: changes.map { ($0.field, $0) })
+
+        #expect(byField[.roleTitle] == nil)  // already matches
+        #expect(byField[.companyName] == PostingChange(field: .companyName, current: "Spotify AB", proposed: "Spotify"))
+        #expect(byField[.level] == PostingChange(field: .level, current: nil, proposed: "Senior"))
+        #expect(byField[.location]?.current == "Remote")
+        #expect(byField[.workMode] == PostingChange(field: .workMode, current: nil, proposed: "Hybrid"))
+        #expect(byField[.source] == PostingChange(field: .source, current: "LinkedIn", proposed: "Company site"))
+        #expect(byField[.salary] == PostingChange(field: .salary, current: "80000–90000 USD /yr",
+                                                  proposed: "75645–94556 USD /yr"))
+        #expect(changes.filter(\.replacesValue).map(\.field) == [.companyName, .location, .source, .salary])
+    }
+
+    @Test func applyingReplacesOnlyTheChosenFields() {
+        let draft = saved.applying([.companyName, .salary, .workMode], from: posting, url: lever)
+        #expect(draft.companyName == "Spotify")
+        #expect(draft.salaryMin == "75645")
+        #expect(draft.salaryMax == "94556")
+        #expect(draft.workMode == .hybrid)
+        // Not chosen, so kept.
+        #expect(draft.location == "Remote")
+        #expect(draft.source == .linkedin)
+        #expect(draft.level.isEmpty)
+    }
+
+    @Test func aDraftThatMatchesThePostingHasNoChanges() {
+        let matching = ApplicationDraft().applying(Set(PostingChange.Field.allCases), from: posting, url: lever)
+        #expect(matching.changes(from: posting, url: lever).isEmpty)
+    }
+
     @Test func mergingKeepsTheFirstAndFillsBlanks() {
         let api = PostingDetails(roleTitle: "From API", workMode: .hybrid, salaryMin: 1, salaryMax: 2)
         let page = PostingDetails(roleTitle: "From page", companyName: "Acme", salaryMin: 5, salaryMax: 6,

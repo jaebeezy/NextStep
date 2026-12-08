@@ -90,15 +90,15 @@ struct AddApplicationView: View {
     @State private var savedCount = 0
     @State private var confirmingClear = false
     @State private var failedSaves = 0
-    @State private var importState = ImportState.idle
-
-    private let importer: any JobPostingImporting = JobPostingImporter()
+    /// Bumped by each reset, so the link row starts over too.
+    @State private var formGeneration = 0
 
     var body: some View {
         NavigationStack {
           ScrollViewReader { proxy in
             Form {
-                postingLinkSection
+                PostingLinkSection(draft: $draft, hint: Self.linkHint, headerID: Self.topID)
+                    .id(formGeneration)
                 ApplicationFormFields(draft: $draft, failedSaves: failedSaves, showsJobURL: false)
             }
             .navigationTitle("New Application")
@@ -149,117 +149,11 @@ struct AddApplicationView: View {
         UIApplication.shared.endEditing()
         draft = ApplicationDraft()
         failedSaves = 0
-        importState = .idle
+        formGeneration += 1
     }
 
-    // MARK: Filling from a posting link
-
-    /// Where reading the posting link stands, for the line under it.
-    private enum ImportState {
-        case idle
-        case loading
-        /// Filled `count` fields; `previous` is the draft from before, for Undo.
-        case filled(count: Int, site: String?, previous: ApplicationDraft)
-        case nothingFound
-        case failed(String)
-    }
-
-    /// The posting link, first in the form: paste or type it, and the form
-    /// fills in what the page says.
-    private var postingLinkSection: some View {
-        Section {
-            HStack {
-                TextField("Job posting link", text: $draft.jobUrl)
-                    .keyboardType(.URL)
-                    .textContentType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.go)
-                    .onSubmit { fillFromLink() }
-                if case .loading = importState {
-                    ProgressView()
-                } else if draft.jobUrl.trimmed.isEmpty {
-                    PasteButton(payloadType: String.self) { strings in
-                        guard let link = strings.first?.trimmed.nilIfEmpty else { return }
-                        draft.jobUrl = link
-                        fillFromLink()
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonBorderShape(.capsule)
-                } else {
-                    Button("Fill", systemImage: "wand.and.sparkles", action: fillFromLink)
-                        .labelStyle(.iconOnly)
-                        .accessibilityLabel("Fill from link")
-                }
-            }
-        } header: {
-            Text("Posting").id(Self.topID)
-        } footer: {
-            importFooter
-        }
-    }
-
-    @ViewBuilder
-    private var importFooter: some View {
-        switch importState {
-        case .idle, .loading:
-            Text("Paste a job posting link to fill in the form. Works best with Greenhouse, Lever, Ashby and company career pages.")
-        case let .filled(count, site, previous):
-            HStack(alignment: .firstTextBaseline) {
-                let fields = count == 1 ? "1 field" : "\(count) fields"
-                Text(site.map { "Filled \(fields) from \($0)." } ?? "Filled \(fields) from the page.")
-                Spacer()
-                Button("Undo") {
-                    UIApplication.shared.endEditing()
-                    draft = previous
-                    importState = .idle
-                }
-                .font(.footnote.bold())
-            }
-        case .nothingFound:
-            Text("Couldn't read the details from this page. Fill in the rest below.")
-        case let .failed(message):
-            Text(message).foregroundStyle(.red)
-        }
-    }
-
-    private func fillFromLink() {
-        let link = draft.jobUrl.trimmed
-        guard !link.isEmpty else { return }
-        // A link copied without its scheme ("jobs.lever.co/…") still works.
-        let withScheme = link.contains("://") ? link : "https://" + link
-        guard let url = URL(string: withScheme) else {
-            importState = .failed(JobPostingImportError.notAWebLink.localizedDescription)
-            return
-        }
-        UIApplication.shared.endEditing()
-        importState = .loading
-        Task {
-            do {
-                let posting = try await importer.details(for: url)
-                let previous = draft
-                let (filledDraft, count) = draft.filling(with: posting.details, from: url)
-                withAnimation {
-                    draft = filledDraft
-                    draft.jobUrl = url.absoluteString
-                    importState = count > 0 && !posting.details.isEmpty
-                        ? .filled(count: count, site: posting.siteName, previous: previous)
-                        : .nothingFound
-                }
-            } catch {
-                // LinkedIn, Indeed and other job boards turn away apps that
-                // aren't signed in, so their pages never load here. The link
-                // still says where the job was found.
-                if let source = PostingMapping.source(for: url), source != .companySite {
-                    draft = draft.filling(with: PostingDetails(), from: url).draft
-                    draft.jobUrl = url.absoluteString
-                    importState = .nothingFound
-                } else {
-                    importState = .failed(error.localizedDescription)
-                }
-            }
-        }
-    }
+    private static let linkHint =
+        "Paste a job posting link to fill in the form. Works best with Greenhouse, Lever, Ashby and company career pages."
 
     private func save() {
         // Problems with what was typed show on the form; the alert is for the server.
