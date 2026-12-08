@@ -118,3 +118,28 @@ struct EditDraftTests {
         #expect(draft != original)
     }
 }
+
+/// Earlier companies, levels and locations offered while typing.
+struct SuggestionTests {
+    private let used = ["Apple", "Apple Music", "Airbnb", "apple ", "Amazon", "Anthropic", "Adobe"]
+
+    @Test func nothingUntilSomethingIsTyped() {
+        #expect(ApplicationDraft.suggestions(for: "  ", from: used).isEmpty)
+    }
+
+    @Test func matchesTheStartIgnoringCase() {
+        #expect(ApplicationDraft.suggestions(for: "app", from: used) == ["Apple", "Apple Music"])
+    }
+
+    @Test func leavesOutWhatIsAlreadyTyped() {
+        #expect(ApplicationDraft.suggestions(for: "Apple", from: used) == ["Apple Music"])
+    }
+
+    @Test func showsOneSpellingOfTheSameValue() {
+        #expect(ApplicationDraft.suggestions(for: "ap", from: ["Apple", "apple ", "APPLE"]) == ["Apple"])
+    }
+
+    @Test func showsAtMostThreeInOrder() {
+        #expect(ApplicationDraft.suggestions(for: "a", from: used) == ["Adobe", "Airbnb", "Amazon"])
+    }
+}

@@ -214,16 +214,9 @@ struct ApplicationFormFields: View {
 
     private static let currencies = ["USD", "CAD", "EUR", "GBP", "AUD", "JPY", "KRW", "INR", "SGD"]
 
-    /// Companies already used, for one-tap reuse.
-    private var companySuggestions: [String] {
-        let query = draft.companyName.trimmed.lowercased()
-        guard !query.isEmpty else { return [] }
-        let names = Set(store.applications.map(\.companyName))
-        return names
-            .filter { $0.lowercased().hasPrefix(query) && $0.lowercased() != query }
-            .sorted()
-            .prefix(3)
-            .map { $0 }
+    /// Values already used in a field, for one-tap reuse while typing in it.
+    private func suggestions(for text: String, from value: (ApplicationSummary) -> String?) -> [String] {
+        ApplicationDraft.suggestions(for: text, from: store.applications.compactMap(value))
     }
 
     var body: some View {
@@ -241,13 +234,7 @@ struct ApplicationFormFields: View {
                     .focused($focused, equals: .companyName)
                 issueMessage(for: .companyName)
             }
-            ForEach(companySuggestions, id: \.self) { name in
-                Button {
-                    draft.companyName = name
-                } label: {
-                    Label(name, systemImage: "building.2")
-                }
-            }
+            suggestionRows(for: $draft.companyName, from: { $0.companyName }, systemImage: "building.2")
             CustomClosableDatePicker(title: "Applied", selection: $draft.appliedAt, range: ...latestAppliedDate)
         } header: {
             Text("Role").id(topID)
@@ -261,7 +248,9 @@ struct ApplicationFormFields: View {
 
         Section("Details") {
             TextField("Level (e.g. Senior, New grad)", text: $draft.level)
+            suggestionRows(for: $draft.level, from: \.level, systemImage: "stairs")
             TextField("Location", text: $draft.location)
+            suggestionRows(for: $draft.location, from: \.location, systemImage: "mappin.and.ellipse")
             Picker("Work mode", selection: $draft.workMode) {
                 Text("Not set").tag(WorkMode?.none)
                 ForEach(WorkMode.allCases) { Text($0.title).tag(Optional($0)) }
@@ -314,6 +303,19 @@ struct ApplicationFormFields: View {
         }
     }
 
+    /// Earlier values that start with what's typed, shown as rows under the field.
+    /// Tapping one fills it in.
+    private func suggestionRows(for text: Binding<String>, from value: @escaping (ApplicationSummary) -> String?,
+                                systemImage: String) -> some View {
+        ForEach(suggestions(for: text.wrappedValue, from: value), id: \.self) { value in
+            Button {
+                text.wrappedValue = value
+            } label: {
+                Label(value, systemImage: systemImage)
+            }
+        }
+    }
+
     /// A field's issue, once a save has been stopped. It updates as the user
     /// types, so it goes away as soon as the field is fixed.
     private func shownIssue(for field: ApplicationDraft.Field) -> String? {
@@ -332,6 +334,21 @@ struct ApplicationFormFields: View {
 }
 
 extension ApplicationDraft {
+    /// Up to three earlier values that start with `text`, ignoring case and
+    /// surrounding spaces. Nothing until something is typed, and never the
+    /// value that's already typed in full.
+    static func suggestions(for text: String, from values: [String]) -> [String] {
+        let query = text.trimmed.lowercased()
+        guard !query.isEmpty else { return [] }
+        var seen = Set<String>()
+        let matches = values.map(\.trimmed).filter {
+            let key = $0.lowercased()
+            // "Apple" and "apple " are the same value: keep the first spelling.
+            return key.hasPrefix(query) && key != query && seen.insert(key).inserted
+        }
+        return Array(matches.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.prefix(3))
+    }
+
     /// The edit form starts from what was saved.
     init(_ app: ApplicationSummary) {
         self.init()
