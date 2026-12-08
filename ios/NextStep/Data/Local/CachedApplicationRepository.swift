@@ -197,6 +197,10 @@ final class CachedApplicationRepository: ApplicationRepository {
         try await remote.deleteEvent(eventID)
     }
 
+    func deleteApplication(_ applicationID: UUID) async throws {
+        try await remote.deleteApplication(applicationID)
+    }
+
     // MARK: Housekeeping
 
     func clear() throws {

@@ -91,6 +91,12 @@ final class JobStore {
         await refresh(force: true)
     }
 
+    /// Removes an application and its timeline from every screen.
+    func deleteApplication(_ applicationID: UUID) async throws {
+        try await repository.deleteApplication(applicationID)
+        await refresh(force: true)
+    }
+
     private func show(_ snapshot: ApplicationSnapshot) {
         applications = snapshot.applications
         stats = snapshot.stats

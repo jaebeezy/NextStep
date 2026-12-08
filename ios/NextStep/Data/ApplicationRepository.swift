@@ -34,6 +34,8 @@ protocol ApplicationRepository: AnyObject {
     func updateEvent(_ eventID: UUID, at date: Date, roundType: RoundType?) async throws
     /// Removes a step (soft delete, so it syncs); an interview's round goes with it.
     func deleteEvent(_ eventID: UUID) async throws
+    /// Removes an application and its timeline (soft delete, so it syncs).
+    func deleteApplication(_ applicationID: UUID) async throws
 
     /// Deletes everything stored on the device (on sign-out).
     func clear() throws

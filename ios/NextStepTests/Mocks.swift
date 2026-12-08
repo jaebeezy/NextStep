@@ -74,6 +74,10 @@ final class MockApplicationRemote: ApplicationRemote {
         writes.append("deleteEvent")
     }
 
+    func deleteApplication(_ applicationID: UUID) async throws {
+        writes.append("deleteApplication")
+    }
+
     private func page<Row>(_ rows: [Row], since: Date?, offset: Int, limit: Int,
                            key: (Row) -> (Date, UUID)) -> [Row] {
         let matching = rows
@@ -127,6 +131,10 @@ final class MockApplicationRepository: ApplicationRepository {
 
     func deleteEvent(_ eventID: UUID) async throws {
         calls.append("deleteEvent")
+    }
+
+    func deleteApplication(_ applicationID: UUID) async throws {
+        calls.append("deleteApplication")
     }
 
     func clear() throws {

@@ -96,6 +96,15 @@ struct JobStoreTests {
         #expect(repository.syncCount == 2)
     }
 
+    @Test func deletingAnApplicationSyncsAfterward() async throws {
+        let store = makeStore()
+
+        try await store.deleteApplication(UUID())
+
+        #expect(repository.calls == ["deleteApplication"])
+        #expect(repository.syncCount == 1)
+    }
+
     @Test func eventsComeFromTheSnapshot() async {
         let id = UUID()
         let event = TimelineEvent(id: UUID(), kind: .applied, occurredAt: clock, note: nil)

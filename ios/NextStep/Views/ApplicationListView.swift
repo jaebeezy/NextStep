@@ -7,6 +7,9 @@ struct ApplicationListView: View {
     @State private var ascending = false
     @State private var statusFilter: ApplicationStatus?
     @State private var search = ""
+    /// The application waiting on the Delete confirmation.
+    @State private var deleting: ApplicationSummary?
+    @State private var deleteError: String?
 
     private var rows: [ApplicationSummary] {
         ApplicationQueries.rows(store.applications, status: statusFilter, search: search,
@@ -18,6 +21,13 @@ struct ApplicationListView: View {
             List(rows) { app in
                 NavigationLink(value: app.id) {
                     ApplicationRow(application: app)
+                }
+                // No full swipe: deleting takes the whole timeline, so it always asks first.
+                .swipeActions(allowsFullSwipe: false) {
+                    Button("Delete", systemImage: "trash", role: .destructive) { deleting = app }
+                }
+                .contextMenu {
+                    Button("Delete", systemImage: "trash", role: .destructive) { deleting = app }
                 }
             }
             .navigationTitle("Applications")
@@ -32,6 +42,30 @@ struct ApplicationListView: View {
                 ToolbarItem(placement: .topBarTrailing) { sortMenu }
             }
             .onChange(of: sortKey) { _, key in ascending = key.defaultAscending }
+            .alert("Delete this application?", isPresented: Binding(get: { deleting != nil },
+                                                                    set: { if !$0 { deleting = nil } }),
+                   presenting: deleting) { app in
+                Button("Delete", role: .destructive) { delete(app) }
+                Button("Cancel", role: .cancel) {}
+            } message: { app in
+                Text("\(app.roleTitle) at \(app.companyName) and its timeline will be removed. This can't be undone.")
+            }
+            .alert("Couldn't delete", isPresented: Binding(get: { deleteError != nil },
+                                                           set: { if !$0 { deleteError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(deleteError ?? "")
+            }
+        }
+    }
+
+    private func delete(_ app: ApplicationSummary) {
+        Task {
+            do {
+                try await store.deleteApplication(app.id)
+            } catch {
+                deleteError = error.localizedDescription
+            }
         }
     }
 

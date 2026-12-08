@@ -122,6 +122,16 @@ final class SupabaseApplicationRemote: ApplicationRemote {
         }
     }
 
+    /// Sets `deleted_at`, which the owner policy allows. The sync view keeps
+    /// the row with `deleted_at` set, so the next sync removes it from the
+    /// device along with its timeline, and every stat already leaves it out.
+    func deleteApplication(_ applicationID: UUID) async throws {
+        try await client.from("application")
+            .update(["deleted_at": Date()])
+            .eq("id", value: applicationID)
+            .execute()
+    }
+
     /// The interview round an event belongs to, if any. Rounds aren't cached
     /// on the device, so this asks the server.
     private func roundID(of eventID: UUID) async throws -> UUID? {
