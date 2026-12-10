@@ -114,14 +114,24 @@ struct CodingTests {
         #expect(events.map(\.roundType) == [.systemDesign, nil, nil])
     }
 
-    @Test func roundPatchLeavesTheTypeAloneWhenNotGiven() throws {
+    /// The names must match `update_event`'s parameters, and a missing
+    /// round type is left out so the function keeps the round's type.
+    @Test func updateEventParamsLeaveTheTypeOutWhenNotGiven() throws {
         let encoder = JSONEncoder()
         let moved = try JSONSerialization.jsonObject(
-            with: encoder.encode(RoundPatch(scheduledAt: .now, type: nil))) as? [String: Any]
+            with: encoder.encode(UpdateEventParams(eventId: UUID(), occurredAt: .now, roundType: nil))) as? [String: Any]
         let retyped = try JSONSerialization.jsonObject(
-            with: encoder.encode(RoundPatch(scheduledAt: .now, type: .technical))) as? [String: Any]
-        #expect(moved.map { Set($0.keys) } == ["scheduled_at"])
-        #expect(retyped?["type"] as? String == "technical")
+            with: encoder.encode(UpdateEventParams(eventId: UUID(), occurredAt: .now, roundType: .technical))) as? [String: Any]
+        #expect(moved.map { Set($0.keys) } == ["p_event_id", "p_occurred_at"])
+        #expect(retyped?["p_round_type"] as? String == "technical")
+    }
+
+    @Test func scheduleRoundParamsMatchTheDatabaseFunction() throws {
+        let json = try JSONSerialization.jsonObject(
+            with: JSONEncoder().encode(ScheduleRoundParams(applicationId: UUID(), type: .onsite, scheduledAt: .now)))
+            as? [String: Any]
+        #expect(json.map { Set($0.keys) } == ["p_application_id", "p_type", "p_scheduled_at"])
+        #expect(json?["p_type"] as? String == "onsite")
     }
 
     /// Every argument name must match `log_application`'s parameters, and

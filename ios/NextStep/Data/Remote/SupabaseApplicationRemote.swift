@@ -65,61 +65,25 @@ final class SupabaseApplicationRemote: ApplicationRemote {
             .execute()
     }
 
-    /// Creates the next interview round and its "round_scheduled" event.
+    /// Creates the next interview round and its "round_scheduled" event, in
+    /// one database transaction (`schedule_round`).
     func scheduleRound(_ type: RoundType, at date: Date, for applicationID: UUID) async throws {
-        // Numbered after the highest live round, not the count: once a round is
-        // deleted, the count would reuse a number that's still taken.
-        let last: [RoundSequence] = try await client.from("round")
-            .select("sequence")
-            .eq("application_id", value: applicationID)
-            .is("deleted_at", value: nil)
-            .order("sequence", ascending: false)
-            .limit(1)
-            .execute()
-            .value
-        let round: RoundID = try await client.from("round")
-            .insert(NewRound(applicationId: applicationID, sequence: (last.first?.sequence ?? 0) + 1,
-                             type: type, scheduledAt: date))
-            .select("id")
-            .single()
-            .execute()
-            .value
-        try await client.from("event")
-            .insert(NewEvent(applicationId: applicationID, kind: .roundScheduled, actor: "company",
-                             occurredAt: date, roundId: round.id))
+        try await client.rpc("schedule_round",
+                             params: ScheduleRoundParams(applicationId: applicationID, type: type, scheduledAt: date))
             .execute()
     }
 
-    /// Moves the round first, so the event's update (which recomputes the
-    /// status, and a recruiter screen counts differently) sees the round
-    /// already in place. The event's update also bumps its `updated_at`, so
-    /// a change of type alone still reaches other devices' syncs.
+    /// Moves a step, and an interview's round with it, in one database
+    /// transaction (`update_event`). The status is recomputed there.
     func updateEvent(_ eventID: UUID, at date: Date, roundType: RoundType?) async throws {
-        if let roundID = try await roundID(of: eventID) {
-            try await client.from("round")
-                .update(RoundPatch(scheduledAt: date, type: roundType))
-                .eq("id", value: roundID)
-                .execute()
-        }
-        try await client.from("event")
-            .update(["occurred_at": date])
-            .eq("id", value: eventID)
+        try await client.rpc("update_event",
+                             params: UpdateEventParams(eventId: eventID, occurredAt: date, roundType: roundType))
             .execute()
     }
 
+    /// Soft-deletes a step and its round together (`delete_event`), so both sync.
     func deleteEvent(_ eventID: UUID) async throws {
-        let roundID = try await roundID(of: eventID)
-        let now = Date()
-        try await client.from("event")
-            .update(["deleted_at": now])
-            .eq("id", value: eventID)
-            .execute()
-        if let roundID {
-            try await client.from("round")
-                .update(["deleted_at": now])
-                .eq("id", value: roundID)
-                .execute()
-        }
+        try await client.rpc("delete_event", params: ["p_event_id": eventID]).execute()
     }
 
     /// Sets `deleted_at`, which the owner policy allows. The sync view keeps
@@ -130,17 +94,6 @@ final class SupabaseApplicationRemote: ApplicationRemote {
             .update(["deleted_at": Date()])
             .eq("id", value: applicationID)
             .execute()
-    }
-
-    /// The interview round an event belongs to, if any. Rounds aren't cached
-    /// on the device, so this asks the server.
-    private func roundID(of eventID: UUID) async throws -> UUID? {
-        let rows: [EventRound] = try await client.from("event")
-            .select("round_id")
-            .eq("id", value: eventID)
-            .execute()
-            .value
-        return rows.first?.roundId
     }
 }
 
@@ -206,48 +159,36 @@ nonisolated struct NewEvent: Encodable, Sendable {
     }
 }
 
-nonisolated struct NewRound: Encodable, Sendable {
+/// Arguments of `schedule_round`.
+nonisolated struct ScheduleRoundParams: Encodable, Sendable {
     let applicationId: UUID
-    let sequence: Int
     let type: RoundType
     let scheduledAt: Date
 
     enum CodingKeys: String, CodingKey {
-        case sequence, type
-        case applicationId = "application_id"
-        case scheduledAt = "scheduled_at"
+        case applicationId = "p_application_id"
+        case type = "p_type"
+        case scheduledAt = "p_scheduled_at"
     }
 }
 
-nonisolated struct RoundID: Decodable, Sendable {
-    let id: UUID
-}
-
-/// A round's new time and, when given, its new type.
-nonisolated struct RoundPatch: Encodable, Sendable {
-    let scheduledAt: Date
-    let type: RoundType?
+/// Arguments of `update_event`. A nil round type is left out, so the
+/// function keeps the round's type.
+nonisolated struct UpdateEventParams: Encodable, Sendable {
+    let eventId: UUID
+    let occurredAt: Date
+    let roundType: RoundType?
 
     enum CodingKeys: String, CodingKey {
-        case type
-        case scheduledAt = "scheduled_at"
+        case eventId = "p_event_id"
+        case occurredAt = "p_occurred_at"
+        case roundType = "p_round_type"
     }
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(scheduledAt, forKey: .scheduledAt)
-        try c.encodeIfPresent(type, forKey: .type)
-    }
-}
-
-nonisolated struct RoundSequence: Decodable, Sendable {
-    let sequence: Int
-}
-
-nonisolated struct EventRound: Decodable, Sendable {
-    let roundId: UUID?
-
-    enum CodingKeys: String, CodingKey {
-        case roundId = "round_id"
+        try c.encode(eventId, forKey: .eventId)
+        try c.encode(occurredAt, forKey: .occurredAt)
+        try c.encodeIfPresent(roundType, forKey: .roundType)
     }
 }

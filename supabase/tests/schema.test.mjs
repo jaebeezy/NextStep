@@ -40,6 +40,9 @@ const as = async (u, role = 'authenticated') => {
   await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [u ?? '']);
   await db.exec(`set role ${role};`);
 };
+// PGlite's clock can return the same time for two quick statements; checks
+// that one change is later than another wait a moment first.
+const tick = () => new Promise(r => setTimeout(r, 5));
 const q = async (sql, p) => (await db.query(sql, p)).rows;
 const throws = async (sql, p, re) => {
   try { await db.query(sql, p); return false; }
@@ -144,17 +147,20 @@ ok(s0.ghost_after_days === 21, 'application_sync carries the ghosting threshold'
 ok(new Date(s0.sync_updated_at) >= new Date((await q(`select updated_at from application where id = $1`, [EDIT]))[0].updated_at),
    'sync_updated_at is at least the application updated_at');
 
+await tick();
 await q(`insert into event (application_id, kind, actor, note) values ($1, 'note', 'me', 'called them')`, [EDIT]);
 let s1 = await syncRow(EDIT);
 ok(new Date(s1.sync_updated_at) > new Date(s0.sync_updated_at), 'adding a note moves sync_updated_at');
 ok(new Date(s1.last_event_at) > new Date(s0.last_event_at), 'adding a note moves last_event_at');
 
+await tick();
 await q(`update company set name = 'Globex Corp' where lower(name) = 'globex'`);
 let s2 = await syncRow(EDIT);
 ok(s2.company_name === 'Globex Corp' && new Date(s2.sync_updated_at) > new Date(s1.sync_updated_at),
    'renaming the company moves sync_updated_at');
 
 const [{ id: NOTE }] = await q(`select id from event where application_id = $1 and kind = 'note'`, [EDIT]);
+await tick();
 await q(`update event set deleted_at = now() where id = $1`, [NOTE]);
 let s3 = await syncRow(EDIT);
 ok(new Date(s3.sync_updated_at) > new Date(s2.sync_updated_at), 'deleting an event moves sync_updated_at');
@@ -172,8 +178,63 @@ const changed = await q(`select id from application_sync where sync_updated_at >
 ok(changed.some(r => r.id === GONE) && changed.some(r => r.id === EDIT) && !changed.some(r => r.id === APP),
    'filtering on the cursor returns only rows changed since');
 
+// Interview writes: schedule_round, update_event, delete_event
+const IV = '55555555-5555-5555-5555-555555555555';
+await q(`select log_application('Umbrella', 'Engineer', p_applied_at => '2026-11-01T15:00:00Z', p_id => $1)`, [IV]);
+const roundsOf = async id => q(`select id, sequence, type, scheduled_at, deleted_at from round
+                                  where application_id = $1 order by sequence, created_at`, [id]);
+const statusOf = async id => (await q(`select status from application where id = $1`, [id]))[0].status;
+
+const [{ schedule_round: R1EV }] = await q(
+  `select schedule_round($1, 'recruiter_screen', '2026-11-05T15:00:00Z')`, [IV]);
+let [ev1] = await q(`select * from event where id = $1`, [R1EV]);
+let rounds = await roundsOf(IV);
+ok(rounds.length === 1 && rounds[0].sequence === 1 && ev1.round_id === rounds[0].id && ev1.kind === 'round_scheduled',
+   'schedule_round adds round 1 and its event together');
+ok(await statusOf(IV) === 'screening', 'a recruiter screen makes the status screening');
+
+const [{ schedule_round: R2EV }] = await q(`select schedule_round($1, 'technical', '2026-11-10T15:00:00Z')`, [IV]);
+ok((await roundsOf(IV)).map(r => r.sequence).join() === '1,2', 'schedule_round numbers the next round 2');
+ok(await statusOf(IV) === 'interviewing', 'a technical round makes the status interviewing');
+
+ok(await throws(`select schedule_round($1, 'not_a_type', now())`, [IV], /check/),
+   'schedule_round rejects an unknown type');
+ok((await roundsOf(IV)).length === 2 && (await q(`select count(*)::int n from event where application_id = $1`, [IV]))[0].n === 3,
+   'a failed schedule_round leaves no round and no event behind');
+
+await q(`select update_event($1, '2026-11-12T15:00:00Z', 'onsite')`, [R2EV]);
+let [r2] = (await roundsOf(IV)).filter(r => r.sequence === 2);
+let [ev2] = await q(`select occurred_at from event where id = $1`, [R2EV]);
+ok(r2.type === 'onsite' && new Date(r2.scheduled_at).toISOString() === '2026-11-12T15:00:00.000Z'
+   && new Date(ev2.occurred_at).toISOString() === '2026-11-12T15:00:00.000Z',
+   'update_event moves the event and its round, and changes the type');
+await q(`select update_event($1, '2026-11-12T15:00:00Z')`, [R2EV]);
+ok((await roundsOf(IV)).find(r => r.sequence === 2).type === 'onsite', 'update_event without a type keeps it');
+
+await q(`select update_event($1, '2026-11-12T15:00:00Z', 'recruiter_screen')`, [R2EV]);
+ok(await statusOf(IV) === 'screening', 'update_event recomputes the status with the new type');
+await q(`select update_event($1, '2026-11-12T15:00:00Z', 'technical')`, [R2EV]);
+
+const [{ id: APPLIED_IV }] = await q(`select id from event where application_id = $1 and kind = 'applied'`, [IV]);
+ok(await throws(`select delete_event($1)`, [APPLIED_IV], /applied step/), 'delete_event refuses the applied step');
+
+await q(`select delete_event($1)`, [R1EV]);
+rounds = await roundsOf(IV);
+ok((await q(`select deleted_at from event where id = $1`, [R1EV]))[0].deleted_at !== null
+   && rounds.find(r => r.sequence === 1).deleted_at !== null,
+   'delete_event removes the event and its round together');
+ok(await throws(`select delete_event($1)`, [R1EV], /not found/), 'a deleted event reads as not found');
+
+await q(`select schedule_round($1, 'final', '2026-11-20T15:00:00Z')`, [IV]);
+ok((await roundsOf(IV)).filter(r => r.deleted_at === null).map(r => r.sequence).join() === '2,3',
+   'after a delete, the next round follows the highest live one');
+
 // Cross-user references
 await as(B);
+ok(await throws(`select schedule_round($1, 'technical', now())`, [IV], /not found/),
+   'another user cannot schedule a round on the application');
+ok(await throws(`select update_event($1, now())`, [R2EV], /not found/), 'another user cannot move the event');
+ok(await throws(`select delete_event($1)`, [R2EV], /not found/), 'another user cannot delete the event');
 ok((await q(`select count(*)::int n from application_sync`))[0].n === 0, 'B cannot see A rows in application_sync');
 ok(await throws(`select update_application($1, 'Mine', 'Mine', now())`, [EDIT], /not found/),
    'another user cannot edit the application');
@@ -190,6 +251,9 @@ await as(null, 'anon');
 ok(await throws(`select log_application('X', 'Y')`, [], /permission denied/), 'anon cannot call log_application');
 ok(await throws(`select update_application($1, 'X', 'Y', now())`, [EDIT], /permission denied/), 'anon cannot call update_application');
 ok(await throws(`select * from application_sync`, [], /permission denied/), 'anon cannot read application_sync');
+ok(await throws(`select schedule_round($1, 'technical', now())`, [IV], /permission denied/), 'anon cannot call schedule_round');
+ok(await throws(`select update_event($1, now())`, [R2EV], /permission denied/), 'anon cannot call update_event');
+ok(await throws(`select delete_event($1)`, [R2EV], /permission denied/), 'anon cannot call delete_event');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
