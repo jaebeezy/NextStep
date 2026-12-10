@@ -1,7 +1,7 @@
 import Foundation
 
 /// Columns the Applications list can sort by.
-enum SortKey: String, CaseIterable, Identifiable {
+nonisolated enum SortKey: String, CaseIterable, Identifiable, Sendable {
     case applied = "Date Applied"
     case lastActivity = "Last Activity"
     case company = "Company"
@@ -22,7 +22,7 @@ enum SortKey: String, CaseIterable, Identifiable {
 
 /// Filtering, sorting and grouping for lists of applications. Pure functions,
 /// so the list and charts stay simple and the rules are unit-tested.
-enum ApplicationQueries {
+nonisolated enum ApplicationQueries {
     /// Applications matching the status filter and search text (company or
     /// title, case-insensitive), in the requested order.
     static func rows(
@@ -78,7 +78,7 @@ enum ApplicationQueries {
 }
 
 /// How the applications-over-time chart groups its bars.
-enum ChartPeriod: String, CaseIterable, Identifiable {
+nonisolated enum ChartPeriod: String, CaseIterable, Identifiable, Sendable {
     case day = "Day"
     case week = "Week"
 

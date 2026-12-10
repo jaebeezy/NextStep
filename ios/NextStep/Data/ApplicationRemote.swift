@@ -4,7 +4,7 @@ import Foundation
 /// in the server's shape (`ApplicationSyncRow`, `EventSyncRow`); writes go to the
 /// database functions that hold the business rules.
 /// `SupabaseApplicationRemote` is the real implementation.
-protocol ApplicationRemote: AnyObject {
+protocol ApplicationRemote: AnyObject, Sendable {
     /// The signed-in user, or nil. Cached data belongs to exactly one user.
     var currentUserID: UUID? { get }
 
