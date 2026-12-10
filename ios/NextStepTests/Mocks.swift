@@ -141,3 +141,49 @@ final class MockApplicationRepository: ApplicationRepository {
         calls.append("clear")
     }
 }
+
+/// A stand-in for `AuthClient` that records calls and replays sessions.
+@MainActor
+final class MockAuthClient: AuthClient {
+    /// Sent in order by `sessionChanges()`, then the stream ends.
+    var sessions: [AuthModel.Session?] = []
+    var signInError: Error?
+    var sessionError: Error?
+    var signUpResult = AuthModel.SignUpResult.confirmationSent
+
+    private(set) var calls: [String] = []
+    private(set) var redirects: [URL] = []
+
+    func sessionChanges() -> AsyncStream<AuthModel.Session?> {
+        let sessions = sessions
+        return AsyncStream { continuation in
+            for session in sessions { continuation.yield(session) }
+            continuation.finish()
+        }
+    }
+
+    func signIn(email: String, password: String) async throws {
+        calls.append("signIn \(email)")
+        if let signInError { throw signInError }
+    }
+
+    func signUp(email: String, password: String, redirectTo: URL) async throws -> AuthModel.SignUpResult {
+        calls.append("signUp \(email)")
+        redirects.append(redirectTo)
+        return signUpResult
+    }
+
+    func resendConfirmation(to email: String, redirectTo: URL) async throws {
+        calls.append("resend \(email)")
+        redirects.append(redirectTo)
+    }
+
+    func session(from url: URL) async throws {
+        calls.append("session \(url.absoluteString)")
+        if let sessionError { throw sessionError }
+    }
+
+    func signOut() async throws {
+        calls.append("signOut")
+    }
+}

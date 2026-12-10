@@ -97,6 +97,15 @@ final class JobStore {
         await refresh(force: true)
     }
 
+    /// Forgets everything, on screen and on the device (on sign-out), so the
+    /// next account starts empty.
+    func clear() throws {
+        show(.empty)
+        hasLoaded = false
+        errorMessage = nil
+        try repository.clear()
+    }
+
     private func show(_ snapshot: ApplicationSnapshot) {
         applications = snapshot.applications
         stats = snapshot.stats

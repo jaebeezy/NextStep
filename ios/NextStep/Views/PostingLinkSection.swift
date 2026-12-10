@@ -18,7 +18,7 @@ struct PostingLinkSection: View {
     @State private var status = Status.idle
     @State private var review: PostingReview?
 
-    private let importer: any JobPostingImporting = JobPostingImporter()
+    @Environment(\.postingImporter) private var importer
 
     /// Where reading the link stands, for the line under it.
     private enum Status {

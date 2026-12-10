@@ -13,12 +13,12 @@ struct AuthModelTests {
     }
 
     @Test func unconfirmedEmailNeedsConfirmation() {
-        #expect(AuthModel.needsConfirmation(apiError(.emailNotConfirmed)))
+        #expect(SupabaseAuthClient.needsConfirmation(apiError(.emailNotConfirmed)))
     }
 
     @Test func otherErrorsDoNot() {
-        #expect(!AuthModel.needsConfirmation(apiError(.invalidCredentials)))
-        #expect(!AuthModel.needsConfirmation(URLError(.notConnectedToInternet)))
+        #expect(!SupabaseAuthClient.needsConfirmation(apiError(.invalidCredentials)))
+        #expect(!SupabaseAuthClient.needsConfirmation(URLError(.notConnectedToInternet)))
     }
 }
 
@@ -53,10 +53,89 @@ struct SignUpResultTests {
 
     @Test func newAccountGetsAConfirmationEmail() {
         let id = UUID()
-        #expect(AuthModel.result(of: .user(user(identities: [emailIdentity(for: id)]))) == .confirmationSent)
+        #expect(SupabaseAuthClient.result(of: .user(user(identities: [emailIdentity(for: id)]))) == .confirmationSent)
     }
 
     @Test func confirmedEmailIsAlreadyRegistered() {
-        #expect(AuthModel.result(of: .user(user(identities: []))) == .alreadyRegistered)
+        #expect(SupabaseAuthClient.result(of: .user(user(identities: []))) == .alreadyRegistered)
+    }
+}
+
+/// `AuthModel` against a fake client: what each call does to the app's state.
+@MainActor
+struct AuthModelBehaviorTests {
+    private let client = MockAuthClient()
+    private var model: AuthModel { AuthModel(client: client) }
+
+    @Test func followsTheSession() async {
+        let model = model
+        client.sessions = [AuthModel.Session(email: "a@example.com"), nil]
+        await model.observe()
+        #expect(model.state == .signedOut)
+
+        client.sessions = [AuthModel.Session(email: "a@example.com")]
+        await model.observe()
+        #expect(model.state == .signedIn(email: "a@example.com"))
+    }
+
+    @Test func startsLoadingUntilTheFirstSession() {
+        #expect(model.state == .loading)
+    }
+
+    @Test func signInPassesTheUnconfirmedError() async {
+        client.signInError = AuthModel.SignInError.emailNotConfirmed
+        await #expect(throws: AuthModel.SignInError.emailNotConfirmed) {
+            try await model.signIn(email: "a@example.com", password: "pw")
+        }
+        #expect(client.calls == ["signIn a@example.com"])
+    }
+
+    @Test func signUpAsksForTheCallbackRedirect() async throws {
+        client.signUpResult = .alreadyRegistered
+        let result = try await model.signUp(email: "a@example.com", password: "pw")
+        #expect(result == .alreadyRegistered)
+        #expect(client.redirects == [AuthModel.authCallbackURL])
+    }
+
+    @Test func resendUsesTheCallbackRedirect() async throws {
+        try await model.resendConfirmation(to: "a@example.com")
+        #expect(client.calls == ["resend a@example.com"])
+        #expect(client.redirects == [AuthModel.authCallbackURL])
+    }
+
+    @Test func otherLinksAreIgnored() async {
+        let model = model
+        await model.handle(URL(string: "nextstep://other?code=abc")!)
+        #expect(client.calls.isEmpty)
+        #expect(model.notice == nil)
+    }
+
+    @Test func aWorkingConfirmationLinkSignsInQuietly() async {
+        let model = model
+        await model.handle(URL(string: "nextstep://auth-callback?code=abc")!)
+        #expect(client.calls == ["session nextstep://auth-callback?code=abc"])
+        #expect(model.notice == nil)
+    }
+
+    @Test func aSpentConfirmationLinkAsksToSignIn() async {
+        let model = model
+        client.sessionError = TestError()
+        await model.handle(URL(string: "nextstep://auth-callback?code=abc")!)
+        #expect(model.notice == "Your email is confirmed. Sign in to continue.")
+
+        model.clearNotice()
+        #expect(model.notice == nil)
+    }
+
+    @Test func anExpiredLinkShowsTheServersReason() async {
+        let model = model
+        client.sessionError = TestError()
+        await model.handle(URL(string: "nextstep://auth-callback#error_description=Email+link+has+expired")!)
+        #expect(model.notice == "Email link has expired")
+    }
+
+    @Test func signOutReachesTheClient() async throws {
+        try await model.signOut()
+        #expect(client.calls == ["signOut"])
     }
 }

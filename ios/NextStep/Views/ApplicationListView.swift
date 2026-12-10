@@ -138,3 +138,7 @@ struct ApplicationRow: View {
         .padding(.vertical, 2)
     }
 }
+
+#Preview {
+    ApplicationListView().previewDependencies()
+}

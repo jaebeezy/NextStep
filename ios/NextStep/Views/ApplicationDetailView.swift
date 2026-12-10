@@ -277,3 +277,10 @@ extension Date {
         Swift.min(Swift.max(self, range.lowerBound), range.upperBound)
     }
 }
+
+#Preview {
+    NavigationStack {
+        ApplicationDetailView(applicationID: ApplicationSnapshot.sample.applications[0].id)
+    }
+    .previewDependencies()
+}

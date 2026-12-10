@@ -60,6 +60,12 @@ There are three model shapes, each kept in its own layer:
 | Persistence | `CachedApplication`, `CachedEvent`, `SyncState` | Data/Local (SwiftData `@Model`) |
 | Domain | `ApplicationSummary`, `TimelineEvent`, `ApplicationInput` | Models (what views and state use) |
 
+## Composition and sign-in
+
+`AppDependencies.live()` builds everything once, in `NextStepApp`: the store, its repository and remote, the auth model and the posting importer. Screens read them from the environment, so previews use `AppDependencies.preview()` (sample data, no network) and the unit-test run builds nothing at all.
+
+Sign-in has its own port, `AuthClient`, with `SupabaseAuthClient` as the real implementation. `AuthModel` speaks only in the app's own types (`Session`, `SignUpResult`, `SignInError`), so its behaviour is tested against a fake client.
+
 ## Reads: local first
 
 1. `JobStore.load()` publishes `repository.cached()` straight away, from disk with no network.
@@ -95,7 +101,7 @@ Why each piece is needed:
 
 ## Writes: online, rules on the server
 
-A write calls the server first: `log_application`, `update_application`, an event insert, or a round insert. A forced sync then brings back the result, including the status the trigger derived. The device never guesses the outcome of a business rule.
+A write calls the server first. Every write that changes more than one row is a database function, so it happens in one transaction or not at all: `log_application`, `update_application`, `schedule_round`, `update_event` and `delete_event`. Adding a plain step is a single event insert. A forced sync then brings back the result, including the status the trigger derived. The device never guesses the outcome of a business rule.
 
 Offline writes would need three things:
 - an outbox queue

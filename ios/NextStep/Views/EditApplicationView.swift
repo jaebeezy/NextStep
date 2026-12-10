@@ -84,3 +84,8 @@ struct EditApplicationView: View {
         }
     }
 }
+
+#Preview {
+    let app = ApplicationSnapshot.sample.applications[0]
+    EditApplicationView(application: app, latestAppliedDate: .now).previewDependencies()
+}

@@ -195,3 +195,7 @@ private struct StatTile: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+#Preview {
+    InsightsView().previewDependencies()
+}

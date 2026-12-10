@@ -116,4 +116,16 @@ struct JobStoreTests {
         #expect(store.events(for: id) == [event])
         #expect(store.events(for: UUID()).isEmpty)
     }
+
+    @Test func clearingForgetsEverythingOnScreenAndOnTheDevice() async throws {
+        let store = makeStore()
+        repository.syncResult = .success(snapshot(["Acme"], syncedAt: clock))
+        await store.load()
+        #expect(!store.applications.isEmpty && store.hasLoaded)
+
+        try store.clear()
+        #expect(store.applications.isEmpty && store.stats == nil && store.lastSyncedAt == nil)
+        #expect(!store.hasLoaded)
+        #expect(repository.calls.last == "clear")
+    }
 }

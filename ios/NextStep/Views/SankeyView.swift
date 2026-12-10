@@ -51,7 +51,7 @@ struct SankeyView: View {
 
 /// Column-based Sankey layout: each stage sits one column right of the
 /// furthest stage that feeds it; node heights are proportional to flow.
-struct SankeyLayout {
+nonisolated struct SankeyLayout {
     struct Node {
         let name: String
         let value: Int

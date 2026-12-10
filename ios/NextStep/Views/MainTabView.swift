@@ -6,13 +6,11 @@ enum AppTab: Hashable {
 
 /// The signed-in app: a standard tab bar, which iOS 26 draws in Liquid Glass.
 struct MainTabView: View {
-    @State private var store = JobStore(repository: CachedApplicationRepository(
-        remote: SupabaseApplicationRemote(), container: AppDataStore.shared))
+    @Environment(JobStore.self) private var store
     @State private var tab: AppTab = .add
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        @Bindable var store = store
         TabView(selection: $tab) {
             Tab("Add", systemImage: "plus.circle", value: AppTab.add) {
                 AddApplicationView { tab = .applications }
@@ -24,7 +22,6 @@ struct MainTabView: View {
                 InsightsView()
             }
         }
-        .environment(store)
         // Cached data first, then a sync; again whenever the app comes back.
         .task { await store.load() }
         .onChange(of: scenePhase) { _, phase in
@@ -38,6 +35,10 @@ struct MainTabView: View {
             Text(store.errorMessage ?? "")
         }
     }
+}
+
+#Preview {
+    MainTabView().dependencies(.preview())
 }
 
 /// A colored capsule naming an application's status.

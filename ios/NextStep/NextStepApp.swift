@@ -9,15 +9,19 @@ import SwiftUI
 
 @main
 struct NextStepApp: App {
-    @State private var auth = AuthModel()
+    /// Built once, here and nowhere else. Nil while unit tests run.
+    @State private var dependencies: AppDependencies? =
+        AppDependencies.isRunningUnitTests ? nil : .live()
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environment(auth)
-                .task { await auth.observe() }
-                // The sign-up confirmation link redirects to nextstep://auth-callback.
-                .onOpenURL { url in Task { await auth.handle(url) } }
+            if let dependencies {
+                RootView()
+                    .dependencies(dependencies)
+                    .task { await dependencies.auth.observe() }
+                    // The sign-up confirmation link redirects to nextstep://auth-callback.
+                    .onOpenURL { url in Task { await dependencies.auth.handle(url) } }
+            }
         }
     }
 }
@@ -25,6 +29,7 @@ struct NextStepApp: App {
 /// Shows sign-in until there is a session, then the tabbed app.
 struct RootView: View {
     @Environment(AuthModel.self) private var auth
+    @Environment(JobStore.self) private var store
 
     var body: some View {
         Group {
@@ -38,12 +43,17 @@ struct RootView: View {
             }
         }
         .animation(.default, value: auth.state)
-        // Signed out: remove this account's data from the device.
+        // Signed out: remove this account's data from the screen and the device.
         .onChange(of: auth.state) { _, state in
-            if state == .signedOut {
-                try? CachedApplicationRepository(remote: SupabaseApplicationRemote(),
-                                                 container: AppDataStore.shared).clear()
-            }
+            if state == .signedOut { try? store.clear() }
         }
     }
+}
+
+#Preview("Signed in") {
+    RootView().dependencies(.preview())
+}
+
+#Preview("Signed out") {
+    RootView().dependencies(.preview(signedIn: false))
 }

@@ -167,7 +167,7 @@ struct SignInView: View {
             case .signIn:
                 do {
                     try await auth.signIn(email: address, password: password)
-                } catch where AuthModel.needsConfirmation(error) {
+                } catch AuthModel.SignInError.emailNotConfirmed {
                     withAnimation { unconfirmedEmail = address }
                 }
             case .signUp:
@@ -227,5 +227,5 @@ private extension View {
 }
 
 #Preview {
-    SignInView().environment(AuthModel())
+    SignInView().dependencies(.preview(signedIn: false))
 }

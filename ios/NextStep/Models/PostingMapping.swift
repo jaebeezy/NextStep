@@ -134,7 +134,7 @@ nonisolated enum PostingMapping {
     }
 }
 
-extension ApplicationDraft {
+nonisolated extension ApplicationDraft {
     /// The currencies the form offers.
     static let currencies = ["USD", "CAD", "EUR", "GBP", "AUD", "JPY", "KRW", "INR", "SGD"]
 
@@ -206,7 +206,7 @@ extension ApplicationDraft {
 }
 
 /// One field a posting would set, with what the draft holds there now.
-struct PostingChange: Identifiable, Equatable {
+nonisolated struct PostingChange: Identifiable, Equatable, Sendable {
     enum Field: CaseIterable {
         case roleTitle, companyName, level, location, workMode, source, salary
 
