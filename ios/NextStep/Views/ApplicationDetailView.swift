@@ -93,7 +93,9 @@ struct ApplicationDetailView: View {
             } header: {
                 Text("Timeline")
             } footer: {
-                if events.count > 1 {
+                if let closing = ApplicationRules.closingStep(of: events) {
+                    Text(Self.closedFooter(for: closing.kind))
+                } else if events.count > 1 {
                     Text("Touch and hold a step to edit or delete it.")
                 }
             }
@@ -106,28 +108,37 @@ struct ApplicationDetailView: View {
             ToolbarItem(placement: .primaryAction) {
                 if isWorking {
                     ProgressView()
-                } else {
+                } else if !ApplicationRules.isClosed(events) {
                     updateMenu(app)
                 }
             }
         }
     }
 
+    /// Why nothing more can be logged, and how to undo it.
+    static func closedFooter(for kind: EventKind) -> String {
+        let reason = switch kind {
+        case .withdrawn: "Withdrawing"
+        case .offerAccepted: "Accepting an offer"
+        default: "A rejection"
+        }
+        return "\(reason) ends the timeline. To log more, delete the \(kind.title) step."
+    }
+
+    /// Offers only the steps that can come next (see `ApplicationRules.canLog`).
     private func updateMenu(_ app: ApplicationSummary) -> some View {
         Menu {
             Section("From them") {
-                logButton(.response)
-                logButton(.roundScheduled)
-                logButton(.offerReceived)
-                logButton(.rejected)
+                logButton(.response, app: app)
+                logButton(.roundScheduled, app: app)
+                logButton(.offerReceived, app: app)
+                logButton(.rejected, app: app)
             }
             Section("From you") {
-                logButton(.followUp)
-                if app.status == .offer {
-                    logButton(.offerAccepted)
-                    logButton(.offerDeclined)
-                }
-                logButton(.withdrawn)
+                logButton(.followUp, app: app)
+                logButton(.offerAccepted, app: app)
+                logButton(.offerDeclined, app: app)
+                logButton(.withdrawn, app: app)
             }
         } label: {
             Label("Log Update", systemImage: "plus")
@@ -136,9 +147,12 @@ struct ApplicationDetailView: View {
 
     /// Opens a sheet to date the step, today unless changed, so older
     /// applications can be logged after the fact.
-    private func logButton(_ kind: EventKind) -> some View {
-        Button(kind.title, systemImage: kind.systemImage) {
-            eventSheet = EventSheetRequest(kind: kind, event: nil)
+    @ViewBuilder
+    private func logButton(_ kind: EventKind, app: ApplicationSummary) -> some View {
+        if ApplicationRules.canLog(kind, on: events, status: app.status) {
+            Button(kind.title, systemImage: kind.systemImage) {
+                eventSheet = EventSheetRequest(kind: kind, event: nil)
+            }
         }
     }
 

@@ -55,6 +55,10 @@ extension ApplicationSnapshot {
                 timeline.append(TimelineEvent(id: UUID(), kind: .roundScheduled, occurredAt: now.addingTimeInterval(2 * day),
                                               note: nil, roundType: .technical))
             }
+            if app.status == .rejected {
+                timeline.append(TimelineEvent(id: UUID(), kind: .rejected,
+                                              occurredAt: (app.firstResponseAt ?? now).addingTimeInterval(3 * day), note: nil))
+            }
             events[app.id] = timeline
         }
         return ApplicationSnapshot(

@@ -35,4 +35,31 @@ nonisolated enum ApplicationRules {
     /// The "applied" step is the application itself: it moves with the
     /// application's applied date and goes away only with the application.
     static func canDelete(_ kind: EventKind) -> Bool { kind != .applied }
+
+    /// Steps that end the timeline: nothing more can be logged after them.
+    /// Declining an offer isn't one, since other offers can still come.
+    static let closingKinds: Set<EventKind> = [.rejected, .withdrawn, .offerAccepted]
+
+    /// The step that ended the timeline, if any. Deleting it opens the
+    /// timeline again.
+    static func closingStep(of timeline: [TimelineEvent]) -> TimelineEvent? {
+        timeline.last { closingKinds.contains($0.kind) }
+    }
+
+    static func isClosed(_ timeline: [TimelineEvent]) -> Bool {
+        closingStep(of: timeline) != nil
+    }
+
+    /// Whether a new step of this kind can be added to the timeline.
+    /// - Nothing can follow a rejection, a withdrawal or an accepted offer.
+    /// - "Heard back" marks the first reply, so it happens once.
+    /// - Accepting or declining needs an offer in hand.
+    static func canLog(_ kind: EventKind, on timeline: [TimelineEvent], status: ApplicationStatus) -> Bool {
+        if isClosed(timeline) { return false }
+        switch kind {
+        case .response: return !timeline.contains { $0.kind == .response }
+        case .offerAccepted, .offerDeclined: return status == .offer
+        default: return true
+        }
+    }
 }
