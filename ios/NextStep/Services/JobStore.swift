@@ -52,6 +52,9 @@ final class JobStore {
         hasLoaded = true
     }
 
+    /// Every cached timeline, by application, for the insights.
+    var allTimelines: [UUID: [TimelineEvent]] { timelines }
+
     /// An application's timeline, oldest first, from the cache.
     func events(for applicationID: UUID) -> [TimelineEvent] {
         timelines[applicationID] ?? []

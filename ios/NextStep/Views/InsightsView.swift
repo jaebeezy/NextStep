@@ -20,6 +20,7 @@ struct InsightsView: View {
                             SankeyView(links: store.funnel)
                                 .frame(height: 300)
                         }
+                        timelineInsights
                         card("By Status", footnote: nil) { statusChart }
                         card("Applications per \(period.rawValue)", footnote: nil) { periodChart }
                     }
@@ -57,6 +58,31 @@ struct InsightsView: View {
 
     private func percent(_ value: Double?) -> String? {
         value.map { $0.formatted(.percent.precision(.fractionLength(0))) }
+    }
+
+    // MARK: From the timelines
+
+    /// Worked out on the device from every cached timeline.
+    private var timelineInsights: some View {
+        let apps = store.applications
+        let timelines = store.allTimelines
+        let timings = InsightQueries.stageTimings(apps, timelines: timelines)
+        return Group {
+            card("When to Follow Up",
+                 footnote: "From how long your replies took. Applications still waiting count only for the days they've waited so far.") {
+                ReplyTimingCard(timing: InsightQueries.replyTiming(apps, timelines: timelines),
+                                followUps: InsightQueries.followUpEffect(apps, timelines: timelines))
+            }
+            card("Where You're Losing",
+                 footnote: "Applications that ended without an offer, by the last step before the end.") {
+                LossesCard(losses: InsightQueries.losses(apps, timelines: timelines))
+            }
+            card("How Long Processes Take",
+                 footnote: "Median time for each stage, from steps that have happened. The small number is how many times it was measured.") {
+                StageTimingsCard(timings: timings,
+                                 slow: InsightQueries.slowApplications(apps, timelines: timelines, timings: timings))
+            }
+        }
     }
 
     // MARK: Charts

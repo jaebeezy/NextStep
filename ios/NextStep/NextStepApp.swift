@@ -10,8 +10,17 @@ import SwiftUI
 @main
 struct NextStepApp: App {
     /// Built once, here and nowhere else. Nil while unit tests run.
-    @State private var dependencies: AppDependencies? =
-        AppDependencies.isRunningUnitTests ? nil : .live()
+    @State private var dependencies = Self.makeDependencies()
+
+    private static func makeDependencies() -> AppDependencies? {
+        if AppDependencies.isRunningUnitTests { return nil }
+        #if DEBUG
+        // Launch with -PreviewData to run signed in on the sample data, with
+        // no network and nothing saved.
+        if ProcessInfo.processInfo.arguments.contains("-PreviewData") { return .preview() }
+        #endif
+        return .live()
+    }
 
     var body: some Scene {
         WindowGroup {

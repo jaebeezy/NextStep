@@ -70,6 +70,9 @@ struct ApplicationDetailView: View {
                 if let days = app.daysToResponse {
                     LabeledContent("First reply after", value: "\(Int(days.rounded())) days")
                 }
+                if let wait = slowWait(app) {
+                    LabeledContent("Waiting", value: "\(wait.days) days (usually \(wait.usualDays))")
+                }
                 if let salary = app.salaryText { LabeledContent("Salary", value: salary) }
                 if let level = app.level { LabeledContent("Level", value: level) }
                 if let location = app.location { LabeledContent("Location", value: location) }
@@ -123,6 +126,13 @@ struct ApplicationDetailView: View {
         default: "A rejection"
         }
         return "\(reason) ends the timeline. To log more, delete the \(kind.title) step."
+    }
+
+    /// Set when this application has waited clearly longer than usual for
+    /// its next step, judged against the user's other applications.
+    private func slowWait(_ app: ApplicationSummary) -> SlowApplication? {
+        let timings = InsightQueries.stageTimings(store.applications, timelines: store.allTimelines)
+        return InsightQueries.slowWait(for: app, timeline: events, timings: timings)
     }
 
     /// Offers only the steps that can come next (see `ApplicationRules.canLog`).
