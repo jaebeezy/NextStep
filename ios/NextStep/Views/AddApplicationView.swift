@@ -1,31 +1,50 @@
 import SwiftUI
 
+/// The New Application sheet, opened from the Applications list. It edits
+/// the saved draft directly, so closing it, or iOS ending the app, keeps what
+/// was typed; saving or Clear starts a fresh one.
 struct AddApplicationView: View {
     @Environment(JobStore.self) private var store
-    var onSaved: () -> Void
+    @Environment(ApplicationDraftStore.self) private var drafts
+    @Environment(\.dismiss) private var dismiss
 
-    @State private var draft = ApplicationDraft()
     @State private var isSaving = false
     @State private var saveError: String?
-    @State private var savedCount = 0
     @State private var confirmingClear = false
     @State private var failedSaves = 0
-    /// Bumped by each reset, so the link row starts over too.
+    /// Bumped by each clear, so the link row starts over too.
     @State private var formGeneration = 0
 
     var body: some View {
+        @Bindable var drafts = drafts
         NavigationStack {
-          ScrollViewReader { proxy in
             Form {
-                PostingLinkSection(draft: $draft, hint: Self.linkHint, headerID: Self.topID)
+                PostingLinkSection(draft: $drafts.draft, hint: Self.linkHint)
                     .id(formGeneration)
-                ApplicationFormFields(draft: $draft, failedSaves: failedSaves, showsJobURL: false)
+                ApplicationFormFields(draft: $drafts.draft, failedSaves: failedSaves, showsJobURL: false)
+                if drafts.draft.hasContent {
+                    Section {
+                        Button("Clear Form", role: .destructive) {
+                            // Put the keyboard away now, so confirming only has to swap the values.
+                            UIApplication.shared.endEditing()
+                            confirmingClear = true
+                        }
+                        .frame(maxWidth: .infinity)
+                    } footer: {
+                        Text("Your draft is kept if you close this form, even if the app closes.")
+                    }
+                }
             }
             .navigationTitle("New Application")
+            .navigationBarTitleDisplayMode(.inline)
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: savedCount) { withAnimation { proxy.scrollTo(Self.topID, anchor: .top) } }
-            .accountButton()
+            .interactiveDismissDisabled(isSaving)
             .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    // Closing keeps the draft for next time.
+                    Button("Close", systemImage: "xmark") { dismiss() }
+                        .disabled(isSaving)
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     if isSaving {
                         ProgressView()
@@ -34,40 +53,29 @@ struct AddApplicationView: View {
                         Button("Save", systemImage: "checkmark", action: save)
                     }
                 }
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Clear", systemImage: "xmark") {
-                        // Put the keyboard away now, so confirming only has to swap the values.
-                        UIApplication.shared.endEditing()
-                        if draft.hasChanges { confirmingClear = true } else { reset() }
-                    }
-                }
             }
             // A bottom sheet, not .confirmationDialog: on iOS 26 the dialog is a popover
             // that shrinks back into its anchor, and the form behind doesn't show the
             // cleared fields until that animation ends, about a second later.
             .sheet(isPresented: $confirmingClear) {
                 ClearConfirmationSheet {
-                    reset()
+                    clear()
                     confirmingClear = false
                 }
             }
-            .sensoryFeedback(.success, trigger: savedCount)
             .alert("Couldn't save", isPresented: Binding(get: { saveError != nil },
                                                          set: { if !$0 { saveError = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(saveError ?? "")
             }
-          }
         }
     }
 
-    private static let topID = "top"
-
     /// Ends editing first: a field being edited keeps showing its old text otherwise.
-    private func reset() {
+    private func clear() {
         UIApplication.shared.endEditing()
-        draft = ApplicationDraft()
+        drafts.discard()
         failedSaves = 0
         formGeneration += 1
     }
@@ -76,8 +84,11 @@ struct AddApplicationView: View {
         "Paste a job posting link to fill in the form. Works best with Greenhouse, Lever, Ashby and company career pages."
 
     private func save() {
+        // End editing first: a field still being edited writes its text back into
+        // the draft as the sheet closes, after the draft has been discarded.
+        UIApplication.shared.endEditing()
         // Problems with what was typed show on the form; the alert is for the server.
-        guard draft.issues.isEmpty else {
+        guard drafts.draft.issues.isEmpty else {
             failedSaves += 1
             return
         }
@@ -85,18 +96,20 @@ struct AddApplicationView: View {
         Task {
             defer { isSaving = false }
             do {
-                try await store.logApplication(draft.input)
-                reset()
-                savedCount += 1
-                onSaved()
+                try await store.logApplication(drafts.draft.input)
+                // Played here, not with .sensoryFeedback: the sheet is on its way out.
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                drafts.discard()
+                dismiss()
             } catch {
+                // The draft stays, on screen and on the device, to try again.
                 saveError = error.localizedDescription
             }
         }
     }
 }
 
-/// Asks before throwing away what's been typed into the Add form.
+/// Asks before throwing away what's been typed into the New Application form.
 private struct ClearConfirmationSheet: View {
     var onClear: () -> Void
     @Environment(\.dismiss) private var dismiss
@@ -125,7 +138,7 @@ private struct ClearConfirmationSheet: View {
     }
 }
 
-/// The application form's sections, shared by the Add tab and the Edit sheet.
+/// The application form's sections, shared by the New Application and Edit sheets.
 struct ApplicationFormFields: View {
     @Environment(JobStore.self) private var store
     @Binding var draft: ApplicationDraft
@@ -137,7 +150,7 @@ struct ApplicationFormFields: View {
     /// Bumped by each save stopped by `draft.issues`: from then on each issue
     /// shows in red under its field, and the first one's field takes focus.
     var failedSaves = 0
-    /// The Add tab shows the link first, where it fills the form, instead.
+    /// The add and edit forms show the link first, where it fills the form, instead.
     var showsJobURL = true
 
     @FocusState private var focused: ApplicationDraft.Field?
@@ -264,5 +277,5 @@ struct ApplicationFormFields: View {
 }
 
 #Preview {
-    AddApplicationView {}.previewDependencies()
+    AddApplicationView().previewDependencies()
 }

@@ -1,7 +1,8 @@
 import Foundation
 
 /// What the add or edit form is editing, before it becomes an `ApplicationInput`.
-nonisolated struct ApplicationDraft: Equatable, Sendable {
+/// Codable so the add form's draft can be kept on the device between launches.
+nonisolated struct ApplicationDraft: Equatable, Codable, Sendable {
     var roleTitle = ""
     var companyName = ""
     var appliedAt = Date.now
@@ -25,10 +26,15 @@ nonisolated struct ApplicationDraft: Equatable, Sendable {
 
     /// True once anything has been typed or picked, so clearing would lose work.
     var hasChanges: Bool {
+        hasContent || !Calendar.current.isDateInToday(appliedAt)
+    }
+
+    /// Anything typed or picked, leaving out the applied date: a draft with
+    /// nothing else in it isn't worth keeping.
+    var hasContent: Bool {
         [roleTitle, companyName, level, location, salaryMin, salaryMax, jobUrl, notes]
             .contains { !$0.trimmed.isEmpty }
             || workMode != nil || source != nil
-            || !Calendar.current.isDateInToday(appliedAt)
     }
 
     /// A field the form can point at when the draft can't be saved.

@@ -66,6 +66,16 @@ There are three model shapes, each kept in its own layer:
 
 Sign-in has its own port, `AuthClient`, with `SupabaseAuthClient` as the real implementation. `AuthModel` speaks only in the app's own types (`Session`, `SignUpResult`, `SignInError`), so its behaviour is tested against a fake client.
 
+## The add form's draft
+
+New applications are added from a sheet on the Applications list. The sheet edits `ApplicationDraftStore.draft`, not state of its own, and the store saves every change through its `DraftStorage` port (`UserDefaultsDraftStorage` in the app: one JSON value on the device). So:
+
+- closing the sheet keeps the draft for the next tap of +
+- if iOS ends the app in the background, the draft is still there, and scene storage reopens the sheet at relaunch
+- saving, Clear Form, or signing out discards it
+
+The draft keeps its `id`, so a save retried after a relaunch can't log the application twice.
+
 ## Reads: local first
 
 1. `JobStore.load()` publishes `repository.cached()` straight away, from disk with no network.

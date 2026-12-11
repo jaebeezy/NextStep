@@ -1,20 +1,18 @@
 import SwiftUI
 
-enum AppTab: Hashable {
-    case add, applications, insights
+/// String raw values let scene storage remember the tab across launches.
+enum AppTab: String, Hashable {
+    case applications, insights
 }
 
 /// The signed-in app: a standard tab bar, which iOS 26 draws in Liquid Glass.
 struct MainTabView: View {
     @Environment(JobStore.self) private var store
-    @State private var tab: AppTab = .add
+    @SceneStorage("tab") private var tab: AppTab = .applications
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         TabView(selection: $tab) {
-            Tab("Add", systemImage: "plus.circle", value: AppTab.add) {
-                AddApplicationView { tab = .applications }
-            }
             Tab("Applications", systemImage: "list.bullet.rectangle", value: AppTab.applications) {
                 ApplicationListView()
             }

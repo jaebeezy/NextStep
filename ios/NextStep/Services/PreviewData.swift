@@ -8,7 +8,8 @@ extension AppDependencies {
         let store = JobStore(repository: PreviewApplicationRepository(snapshot: snapshot))
         return AppDependencies(auth: AuthModel(client: PreviewAuthClient(signedIn: signedIn)),
                                store: store,
-                               postingImporter: PreviewPostingImporter())
+                               postingImporter: PreviewPostingImporter(),
+                               addDraft: ApplicationDraftStore(storage: InMemoryDraftStorage()))
     }
 }
 

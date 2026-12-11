@@ -10,6 +10,9 @@ struct ApplicationListView: View {
     /// The application waiting on the Delete confirmation.
     @State private var deleting: ApplicationSummary?
     @State private var deleteError: String?
+    /// Scene storage, so if iOS ends the app with the New Application sheet
+    /// open, it opens again at relaunch (with its draft, which is kept apart).
+    @SceneStorage("addingApplication") private var isAdding = false
 
     private var rows: [ApplicationSummary] {
         ApplicationQueries.rows(store.applications, status: statusFilter, search: search,
@@ -40,6 +43,13 @@ struct ApplicationListView: View {
             .accountButton()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { sortMenu }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Add Application", systemImage: "plus") { isAdding = true }
+                }
+            }
+            .sheet(isPresented: $isAdding) {
+                AddApplicationView()
             }
             .onChange(of: sortKey) { _, key in ascending = key.defaultAscending }
             .alert("Delete this application?", isPresented: Binding(get: { deleting != nil },
@@ -73,8 +83,14 @@ struct ApplicationListView: View {
         if !store.hasLoaded {
             ProgressView()
         } else if store.applications.isEmpty {
-            ContentUnavailableView("No Applications Yet", systemImage: "tray",
-                                   description: Text("Add one from the Add tab."))
+            ContentUnavailableView {
+                Label("No Applications Yet", systemImage: "tray")
+            } description: {
+                Text("Tap + to log your first application.")
+            } actions: {
+                Button("Add Application") { isAdding = true }
+                    .buttonStyle(.glassProminent)
+            }
         } else if rows.isEmpty {
             ContentUnavailableView.search(text: search)
         }

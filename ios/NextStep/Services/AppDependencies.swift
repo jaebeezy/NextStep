@@ -8,6 +8,8 @@ struct AppDependencies {
     let auth: AuthModel
     let store: JobStore
     let postingImporter: any JobPostingImporting
+    /// The add form's draft, kept on the device between launches.
+    let addDraft: ApplicationDraftStore
 
     /// The real app: Supabase behind both ports, cached in SwiftData.
     static func live() -> AppDependencies {
@@ -15,7 +17,8 @@ struct AppDependencies {
                                                      container: AppDataStore.shared)
         return AppDependencies(auth: AuthModel(client: SupabaseAuthClient(client: supabase)),
                                store: JobStore(repository: repository),
-                               postingImporter: JobPostingImporter())
+                               postingImporter: JobPostingImporter(),
+                               addDraft: ApplicationDraftStore(storage: UserDefaultsDraftStorage()))
     }
 
     /// True inside the unit-test run. The tests are hosted by the app but bring
@@ -30,6 +33,7 @@ extension View {
     func dependencies(_ dependencies: AppDependencies) -> some View {
         environment(dependencies.auth)
             .environment(dependencies.store)
+            .environment(dependencies.addDraft)
             .environment(\.postingImporter, dependencies.postingImporter)
     }
 }

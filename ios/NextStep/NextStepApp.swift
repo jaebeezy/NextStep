@@ -39,6 +39,7 @@ struct NextStepApp: App {
 struct RootView: View {
     @Environment(AuthModel.self) private var auth
     @Environment(JobStore.self) private var store
+    @Environment(ApplicationDraftStore.self) private var addDraft
 
     var body: some View {
         Group {
@@ -53,8 +54,12 @@ struct RootView: View {
         }
         .animation(.default, value: auth.state)
         // Signed out: remove this account's data from the screen and the device.
-        .onChange(of: auth.state) { _, state in
-            if state == .signedOut { try? store.clear() }
+        // The unsaved draft goes only on a real sign-out, from signed in, so a
+        // passing signed-out state while a session restores can't lose it.
+        .onChange(of: auth.state) { old, state in
+            guard state == .signedOut else { return }
+            try? store.clear()
+            if case .signedIn = old { addDraft.discard() }
         }
     }
 }
