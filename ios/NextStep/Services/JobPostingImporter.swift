@@ -68,7 +68,8 @@ nonisolated struct JobPostingImporter: JobPostingImporting {
         var budget = model.characterBudget
         for _ in 0..<Self.attempts {
             do {
-                let answer = try await model.extract(from: PostingText.trimmed(source.lines, toCharacters: budget))
+                let answer = try await model.extract(from: PostingText.trimmed(source.lines, toCharacters: budget),
+                                                     address: page.finalURL)
                 return ImportedPosting(details: PostingExtraction.details(from: answer, searchText: source.searchText),
                                        siteName: siteName)
             } catch PostingModelError.tooLong {

@@ -129,8 +129,7 @@ struct PostingLinkSection: View {
                 let posting = try await importer.details(for: url)
                 let changes = draft.changes(from: posting.details, url: url)
                 if posting.details.isEmpty {
-                    // Nothing read from the page; the link itself can still set Found via.
-                    fillEmptyFields(from: PostingDetails(), url: url, site: nil, emptyStatus: .nothingFound)
+                    status = .nothingFound
                 } else if changes.isEmpty {
                     status = .upToDate(site: posting.siteName)
                 } else if changes.contains(where: \.replacesValue) {
@@ -143,26 +142,13 @@ struct PostingLinkSection: View {
                 }
             } catch let error as JobPostingImportError {
                 if case .needsAppleIntelligence = error {
-                    // The link itself can still set Found via.
-                    fillEmptyFields(from: PostingDetails(), url: url, site: nil,
-                                    emptyStatus: .needsAppleIntelligence(error.localizedDescription))
+                    status = .needsAppleIntelligence(error.localizedDescription)
                 } else {
-                    failed(error, url: url)
+                    status = .failed(error.localizedDescription)
                 }
             } catch {
-                failed(error, url: url)
+                status = .failed(error.localizedDescription)
             }
-        }
-    }
-
-    private func failed(_ error: any Error, url: URL) {
-        // LinkedIn, Indeed and other job boards turn away apps that aren't
-        // signed in, so their pages may not load here. The link still says
-        // where the job was found.
-        if let source = PostingMapping.source(for: url), source != .companySite {
-            fillEmptyFields(from: PostingDetails(), url: url, site: nil, emptyStatus: .nothingFound)
-        } else {
-            status = .failed(error.localizedDescription)
         }
     }
 

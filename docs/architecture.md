@@ -72,10 +72,10 @@ Sign-in has its own port, `AuthClient`, with `SupabaseAuthClient` as the real im
 
 1. `WebPageReader` loads the link in an off-screen `WKWebView` (nothing stored), waits for JavaScript pages to settle, and takes the visible text and any schema.org `JobPosting` data.
 2. `PostingText` cleans that text and trims it to fit the model's small context window, keeping the top of the page and every line about pay.
-3. `PostingModelReader` asks Apple's on-device model (Foundation Models) to fill an `@Generable` `ExtractedPosting`, with greedy sampling so a page always gets the same answer. A page that doesn't fit is retried with less text.
-4. `PostingExtraction` keeps only what the page backs up: titles, companies and locations that appear in its text, and salaries whose numbers do.
+3. `PostingModelReader` gives Apple's on-device model (Foundation Models) the page's address and text and has it fill an `@Generable` `ExtractedPosting`: title, level, company, location, work mode, the kind of site (which sets Found via) and pay with its currency and period. It uses greedy sampling, so a page always gets the same answer. A page that doesn't fit is retried with less text.
+4. `PostingExtraction` keeps only what the page backs up: titles, companies and locations that appear in its text, and salaries whose numbers do. Level, work mode, site and pay period are taken as the model gives them.
 
-Without Apple Intelligence (an older iPhone, or turned off) nothing is read, and the form says why. The page reader and the model sit behind protocols, so tests use fakes.
+Every field comes from the model, so without Apple Intelligence (an older iPhone, or turned off) nothing is filled, and the form says why. The page reader and the model sit behind protocols, so tests use fakes.
 
 ## The add form's draft
 

@@ -6,9 +6,11 @@ import FoundationModels
 nonisolated struct ModelPosting: Equatable, Sendable {
     var isJobPosting = true
     var roleTitle: String?
+    var level: String?
     var companyName: String?
     var location: String?
     var workMode: WorkMode?
+    var source: JobSource?
     var salaryMin: Int?
     var salaryMax: Int?
     var salaryCurrency: String?
@@ -28,7 +30,8 @@ nonisolated protocol PostingExtracting: Sendable {
     var unavailableReason: JobPostingImportError? { get }
     /// About how much page text fits in one request.
     var characterBudget: Int { get }
-    func extract(from text: String) async throws -> ModelPosting
+    /// `address` is the page's link, which tells the model what site it's on.
+    func extract(from text: String, address: URL) async throws -> ModelPosting
     /// Loads the model ahead of use, so the first answer comes sooner.
     func prewarm()
 }
@@ -69,10 +72,11 @@ nonisolated struct PostingModelReader: PostingExtracting {
         Copy the job title, company name and location exactly as the page writes them.
         Fill a field only when the page states it. Leave it empty otherwise: never guess.
         Write pay as whole amounts in full units, like 150000 for $150K, with the period the page gives.
+        Name the site the posting is on from the page's address.
         """
 
-    func extract(from text: String) async throws -> ModelPosting {
-        let prompt = "Web page text:\n\(text)"
+    func extract(from text: String, address: URL) async throws -> ModelPosting {
+        let prompt = "Page address: \(address.absoluteString)\n\nWeb page text:\n\(text)"
         if let tokens = try? await model.tokenCount(for: Prompt(prompt)),
            tokens + Self.reservedTokens > model.contextSize {
             throw PostingModelError.tooLong
@@ -114,6 +118,9 @@ nonisolated struct ExtractedPosting {
     @Guide(description: "The job title, exactly as written on the page")
     var roleTitle: String?
 
+    @Guide(description: "The seniority the title or page states, in a word or two, like Intern, New grad, Junior, Senior, Staff, Principal or Level II. Empty if none is stated.")
+    var level: String?
+
     @Guide(description: "The name of the company that is hiring")
     var companyName: String?
 
@@ -122,6 +129,9 @@ nonisolated struct ExtractedPosting {
 
     @Guide(description: "Only if the page says whether the job is remote, hybrid or on-site")
     var workMode: ExtractedWorkMode?
+
+    @Guide(description: "The kind of site the posting is on, judged by the page's address: LinkedIn, Indeed, another job board (Glassdoor, Wellfound, ZipRecruiter…), or the company's own careers site, including hiring systems such as Greenhouse, Lever, Ashby and Workday")
+    var foundOn: ExtractedSource
 
     @Guide(description: "The lowest pay in the stated range, a whole number in full units: 150000, not 150")
     var salaryMin: Int?
@@ -132,12 +142,12 @@ nonisolated struct ExtractedPosting {
     @Guide(description: "The pay's three-letter ISO currency code, like USD")
     var salaryCurrency: String?
 
-    @Guide(description: "What the stated pay is per")
+    @Guide(description: "What the pay is per. If the page doesn't say, judge by the amount: up to a few hundred is hourly, tens of thousands or more is yearly.")
     var salaryPeriod: ExtractedPayPeriod?
 
     var modelPosting: ModelPosting {
-        ModelPosting(isJobPosting: isJobPosting, roleTitle: roleTitle, companyName: companyName,
-                     location: location, workMode: workMode?.workMode,
+        ModelPosting(isJobPosting: isJobPosting, roleTitle: roleTitle, level: level, companyName: companyName,
+                     location: location, workMode: workMode?.workMode, source: foundOn.source,
                      salaryMin: salaryMin, salaryMax: salaryMax, salaryCurrency: salaryCurrency,
                      salaryPeriod: salaryPeriod?.salaryPeriod)
     }
@@ -152,6 +162,20 @@ nonisolated enum ExtractedWorkMode {
         case .onsite: .onsite
         case .hybrid: .hybrid
         case .remote: .remote
+        }
+    }
+}
+
+@Generable
+nonisolated enum ExtractedSource {
+    case linkedin, indeed, otherJobBoard, companySite
+
+    var source: JobSource {
+        switch self {
+        case .linkedin: .linkedin
+        case .indeed: .indeed
+        case .otherJobBoard: .jobBoard
+        case .companySite: .companySite
         }
     }
 }
@@ -173,7 +197,8 @@ nonisolated enum ExtractedPayPeriod {
 
 /// Turns the model's answer into form details, keeping only what the page
 /// backs up. A small model can slip, so a title, company or location must
-/// appear in the page's text, and a salary's numbers must too.
+/// appear in the page's text, and a salary's numbers must too. The level,
+/// work mode, site and pay period are the model's call.
 /// Pure, so it's unit-tested.
 nonisolated enum PostingExtraction {
     static func details(from answer: ModelPosting, searchText: String) -> PostingDetails {
@@ -186,9 +211,11 @@ nonisolated enum PostingExtraction {
 
         var details = PostingDetails()
         details.roleTitle = onPage(answer.roleTitle)
+        details.level = PostingMapping.cleaned(answer.level)
         details.companyName = onPage(answer.companyName)
         details.location = onPage(answer.location)
         details.workMode = answer.workMode
+        details.source = answer.source
 
         let amounts = amounts(in: searchText)
         let low = answer.salaryMin.flatMap { amount($0, foundIn: amounts) }
@@ -200,7 +227,6 @@ nonisolated enum PostingExtraction {
             if details.salaryMin == details.salaryMax { details.salaryMax = nil }
             details.salaryCurrency = answer.salaryCurrency.flatMap(currencyCode)
             details.salaryPeriod = answer.salaryPeriod
-                ?? PostingMapping.impliedPeriod(forAmount: details.salaryMax ?? details.salaryMin!)
         }
         return details
     }

@@ -73,12 +73,13 @@ struct PostingExtractionTests {
         """)
 
     @Test func keepsWhatThePageSays() {
-        let answer = ModelPosting(roleTitle: "Senior iOS Engineer", companyName: "Acme Robotics",
-                                  location: "San Francisco, CA", workMode: .hybrid,
+        let answer = ModelPosting(roleTitle: "Senior iOS Engineer", level: "Senior", companyName: "Acme Robotics",
+                                  location: "San Francisco, CA", workMode: .hybrid, source: .companySite,
                                   salaryMin: 150_000, salaryMax: 180_000, salaryCurrency: "usd", salaryPeriod: .year)
         let details = PostingExtraction.details(from: answer, searchText: page)
-        #expect(details == PostingDetails(roleTitle: "Senior iOS Engineer", companyName: "Acme Robotics",
-                                          location: "San Francisco, CA", workMode: .hybrid,
+        #expect(details == PostingDetails(roleTitle: "Senior iOS Engineer", level: "Senior",
+                                          companyName: "Acme Robotics", location: "San Francisco, CA",
+                                          workMode: .hybrid, source: .companySite,
                                           salaryMin: 150_000, salaryMax: 180_000, salaryCurrency: "USD",
                                           salaryPeriod: .year))
     }
@@ -94,10 +95,11 @@ struct PostingExtractionTests {
     }
 
     @Test func fixesPayCopiedInThousands() {
-        let details = PostingExtraction.details(from: ModelPosting(salaryMin: 150, salaryMax: 180), searchText: page)
+        let details = PostingExtraction.details(
+            from: ModelPosting(salaryMin: 150, salaryMax: 180, salaryPeriod: .year), searchText: page)
         #expect(details.salaryMin == 150_000)
         #expect(details.salaryMax == 180_000)
-        #expect(details.salaryPeriod == .year)  // implied by the amount
+        #expect(details.salaryPeriod == .year)
     }
 
     @Test func hourlyPayWithCentsStillMatches() {
@@ -146,7 +148,7 @@ struct JobPostingImporterTests {
         var answer: Result<ModelPosting, PostingModelError> = .success(ModelPosting())
         private(set) var asked: [Int] = []
 
-        func extract(from text: String) async throws -> ModelPosting {
+        func extract(from text: String, address: URL) async throws -> ModelPosting {
             asked.append(text.count)
             if text.count > fits { throw PostingModelError.tooLong }
             return try answer.get()
@@ -163,10 +165,12 @@ struct JobPostingImporterTests {
     @Test func readsThePageWithTheModel() async throws {
         let model = FakeModel()
         model.answer = .success(ModelPosting(roleTitle: "iOS Engineer", companyName: "Acme", workMode: .remote,
-                                             salaryMin: 140_000, salaryMax: 170_000, salaryCurrency: "USD"))
+                                             source: .companySite, salaryMin: 140_000, salaryMax: 170_000,
+                                             salaryCurrency: "USD", salaryPeriod: .year))
         let posting = try await JobPostingImporter(pages: FakePages(page: page), model: model).details(for: url)
         #expect(posting.siteName == "Lever")
         #expect(posting.details.roleTitle == "iOS Engineer")
+        #expect(posting.details.source == .companySite)
         #expect(posting.details.salaryPeriod == .year)
     }
 
