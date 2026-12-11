@@ -93,8 +93,16 @@ struct InsightsView: View {
     }
 
     private var statusChart: some View {
-        Chart(statusCounts, id: \.status) { row in
-            BarMark(x: .value("Applications", row.count),
+        RevealReader { revealed in statusChart(revealed: revealed) }
+    }
+
+    /// Bars grow from zero when revealed, on a scale fixed to the final
+    /// counts so it doesn't stretch as they grow.
+    private func statusChart(revealed: Bool) -> some View {
+        let counts = statusCounts
+        let most = counts.map(\.count).max() ?? 1
+        return Chart(counts, id: \.status) { row in
+            BarMark(x: .value("Applications", revealed ? row.count : 0),
                     y: .value("Status", row.status.title),
                     height: .fixed(18))
                 .foregroundStyle(row.status.color)
@@ -103,10 +111,13 @@ struct InsightsView: View {
                     Text("\(row.count)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .opacity(revealed ? 1 : 0)
                 }
         }
         .chartXAxis(.hidden)
-        .frame(height: CGFloat(statusCounts.count) * 32 + 8)
+        .chartXScale(domain: 0...most, range: .plotDimension(endPadding: 32))
+        .frame(height: CGFloat(counts.count) * 32 + 8)
+        .revealAnimation(.spring(duration: 0.9, bounce: 0.2).delay(0.1))
     }
 
     /// Day or week bars. Long histories scroll sideways, opening on the most
@@ -124,6 +135,8 @@ struct InsightsView: View {
         let visibleStart = calendar.date(byAdding: .weekOfYear, value: -period.visibleWeeks, to: end) ?? end
         let start = min(rows.first?.start ?? visibleStart, visibleStart)
 
+        let most = rows.map(\.count).max() ?? 1
+
         return VStack(alignment: .leading, spacing: 12) {
             Picker("Group by", selection: $period) {
                 ForEach(ChartPeriod.allCases) { Text($0.rawValue).tag($0) }
@@ -132,13 +145,13 @@ struct InsightsView: View {
 
             selectionLabel(selected)
 
+            RevealReader { revealed in
             Chart(rows, id: \.start) { row in
                 BarMark(x: .value(period.rawValue, row.start, unit: unit),
-                        y: .value("Applications", row.count))
+                        y: .value("Applications", revealed ? row.count : 0))
                     .foregroundStyle(.tint)
                     .opacity(selected == nil || selected?.start == row.start ? 1 : 0.35)
                     .clipShape(.rect(cornerRadius: 4))
-
             }
             .chartXSelection(value: $selectedDate)
             // Tap a bar to pin its count; tap it again, or empty space, to clear.
@@ -154,6 +167,8 @@ struct InsightsView: View {
                 }
             }
             .chartXScale(domain: start...end)
+            // Fixed to the final counts, so the axis holds still while bars grow.
+            .chartYScale(domain: 0...most)
             .chartScrollableAxes(.horizontal)
             .chartXVisibleDomain(length: end.timeIntervalSince(visibleStart))
             .chartScrollPosition(initialX: visibleStart)
@@ -164,6 +179,8 @@ struct InsightsView: View {
                 }
             }
             .frame(height: 200)
+            .revealAnimation(.spring(duration: 0.9, bounce: 0.15).delay(0.1))
+            }
             .id(period)  // reopen on the latest periods after switching
             .onChange(of: period) { selectedDate = nil }
         }
@@ -188,16 +205,7 @@ struct InsightsView: View {
 
     private func card<Content: View>(_ title: String, footnote: String?,
                                      @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.headline)
-            if let footnote {
-                Text(footnote).font(.caption).foregroundStyle(.secondary)
-            }
-            content()
-        }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+        InsightCard(title: title, footnote: footnote, content: content)
     }
 }
 

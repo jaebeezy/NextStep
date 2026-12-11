@@ -2,50 +2,106 @@ import SwiftUI
 
 /// Draws the application funnel as a Sankey diagram from `funnel_links` rows.
 /// Swift Charts has no Sankey mark, so this lays it out and draws it in a Canvas.
+/// In an insight card it fills in from left to right when first revealed.
 struct SankeyView: View {
     let links: [FunnelLink]
+    @Environment(\.isRevealed) private var isRevealed
+
+    var body: some View {
+        SankeyCanvas(links: links, progress: isRevealed ? 1 : 0)
+            .revealAnimation(.easeInOut(duration: 2.2).delay(0.15))
+            .accessibilityElement()
+            .accessibilityLabel("Application pipeline")
+            .accessibilityValue(links.map { "\($0.source) to \($0.target): \($0.value)" }.joined(separator: ", "))
+            .overlay {
+                if links.isEmpty {
+                    Text("No applied applications yet").foregroundStyle(.secondary)
+                }
+            }
+    }
+}
+
+/// The diagram drawn at `progress` through its reveal, 0 to 1. Animatable,
+/// so the Canvas redraws every frame of the animation.
+private struct SankeyCanvas: View, Animatable {
+    let links: [FunnelLink]
+    var progress: Double
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    /// Width of the soft leading edge of the sweep.
+    private static let feather: CGFloat = 70
 
     var body: some View {
         Canvas { context, size in
             let layout = SankeyLayout(links: links, size: size)
+            let feather = Self.feather
+            // The sweep's leading edge: off the left at 0, past the right edge at 1,
+            // so the feathered edge has fully left the diagram when it's done.
+            let sweep = CGFloat(progress) * (size.width + feather)
 
-            for band in layout.bands {
-                context.fill(band.path, with: .color(band.color.opacity(0.3)))
+            // Bands show up to the sweep, fading out across the feather.
+            context.drawLayer { layer in
+                if progress < 1 {
+                    layer.clipToLayer { mask in
+                        let fadeStart = max(0, min(1, (sweep - feather) / size.width))
+                        let fadeEnd = max(fadeStart, min(1, sweep / size.width))
+                        let gradient = Gradient(stops: [
+                            .init(color: .black, location: fadeStart),
+                            .init(color: .clear, location: fadeEnd),
+                        ])
+                        mask.fill(Path(CGRect(origin: .zero, size: size)),
+                                  with: .linearGradient(gradient, startPoint: .zero,
+                                                        endPoint: CGPoint(x: size.width, y: 0)))
+                    }
+                }
+                for band in layout.bands {
+                    layer.fill(band.path, with: .color(band.color.opacity(0.3)))
+                }
             }
+
             for node in layout.nodes {
-                context.fill(Path(roundedRect: node.rect, cornerRadius: 2), with: .color(node.color))
+                // Each stage grows down from its top as the sweep reaches it, eased out.
+                let reached = max(0, min(1, (sweep - node.rect.minX) / (feather * 0.8)))
+                guard reached > 0 else { continue }
+                let grown = 1 - pow(1 - reached, 3)
+                var rect = node.rect
+                rect.size.height *= grown
+                context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(node.color))
 
-                // Label sits just above its node: name, then count. The layout
-                // leaves room for it there, so labels never collide.
-                func label(_ font: Font) -> GraphicsContext.ResolvedText {
-                    context.resolve(Text("\(Text(node.displayName).fontWeight(.semibold))\n\(node.value)")
-                        .font(font)
-                        .foregroundStyle(.primary))
-                }
-                // Narrow screens: drop to a smaller size rather than overlap the next column.
-                var resolved = label(.caption2)
-                if resolved.measure(in: CGSize(width: CGFloat.infinity, height: .infinity)).width > layout.labelWidth {
-                    resolved = label(.system(size: 9))
-                }
-                let textSize = resolved.measure(in: CGSize(width: layout.labelWidth, height: SankeyLayout.labelHeight))
-                let origin = CGPoint(x: node.rect.minX, y: node.rect.minY - SankeyLayout.labelGap)
-
-                // A soft backing keeps labels readable where they sit over bands.
-                let backing = CGRect(x: origin.x - 2, y: origin.y - textSize.height - 1,
-                                     width: textSize.width + 4, height: textSize.height + 2)
-                context.fill(Path(roundedRect: backing, cornerRadius: 4),
-                             with: .style(.background.opacity(0.8)))
-                context.draw(resolved, at: origin, anchor: .bottomLeading)
+                var labelContext = context
+                labelContext.opacity = grown
+                drawLabel(for: node, layout: layout, in: &labelContext)
             }
         }
-        .accessibilityElement()
-        .accessibilityLabel("Application pipeline")
-        .accessibilityValue(links.map { "\($0.source) to \($0.target): \($0.value)" }.joined(separator: ", "))
-        .overlay {
-            if links.isEmpty {
-                Text("No applied applications yet").foregroundStyle(.secondary)
-            }
+    }
+
+    /// The label sits just above its node: name, then count. The layout
+    /// leaves room for it there, so labels never collide.
+    private func drawLabel(for node: SankeyLayout.Node, layout: SankeyLayout,
+                           in context: inout GraphicsContext) {
+        func label(_ font: Font) -> GraphicsContext.ResolvedText {
+            context.resolve(Text("\(Text(node.displayName).fontWeight(.semibold))\n\(node.value)")
+                .font(font)
+                .foregroundStyle(.primary))
         }
+        // Narrow screens: drop to a smaller size rather than overlap the next column.
+        var resolved = label(.caption2)
+        if resolved.measure(in: CGSize(width: CGFloat.infinity, height: .infinity)).width > layout.labelWidth {
+            resolved = label(.system(size: 9))
+        }
+        let textSize = resolved.measure(in: CGSize(width: layout.labelWidth, height: SankeyLayout.labelHeight))
+        let origin = CGPoint(x: node.rect.minX, y: node.rect.minY - SankeyLayout.labelGap)
+
+        // A soft backing keeps labels readable where they sit over bands.
+        let backing = CGRect(x: origin.x - 2, y: origin.y - textSize.height - 1,
+                             width: textSize.width + 4, height: textSize.height + 2)
+        context.fill(Path(roundedRect: backing, cornerRadius: 4),
+                     with: .style(.background.opacity(0.8)))
+        context.draw(resolved, at: origin, anchor: .bottomLeading)
     }
 }
 

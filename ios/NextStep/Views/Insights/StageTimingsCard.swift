@@ -6,6 +6,7 @@ import SwiftUI
 struct StageTimingsCard: View {
     let timings: StageTimings
     let slow: [SlowApplication]
+    @Environment(\.isRevealed) private var revealed
 
     /// Only stages measured often enough to mean something.
     private var rows: [StageTimings.Row] {
@@ -40,8 +41,10 @@ struct StageTimingsCard: View {
     }
 
     private var chart: some View {
-        Chart(rows, id: \.stage) { row in
-            BarMark(x: .value("Median days", row.medianDays),
+        let longest = max(rows.map(\.medianDays).max() ?? 1, 1)
+        // Bars grow from zero on a scale fixed to the final lengths.
+        return Chart(rows, id: \.stage) { row in
+            BarMark(x: .value("Median days", revealed ? row.medianDays : 0),
                     y: .value("Stage", row.stage.title),
                     height: .fixed(18))
                 .foregroundStyle(.tint)
@@ -49,11 +52,13 @@ struct StageTimingsCard: View {
                 .annotation(position: .trailing) {
                     Text("\(Text(dayText(row.medianDays)).foregroundStyle(.secondary)) \(Text("· \(row.count)").foregroundStyle(.tertiary))")
                         .font(.caption)
+                        .opacity(revealed ? 1 : 0)
                 }
         }
         .chartXAxis(.hidden)
-        .chartXScale(range: .plotDimension(endPadding: 72))
+        .chartXScale(domain: 0...longest, range: .plotDimension(endPadding: 72))
         .frame(height: CGFloat(rows.count) * 32 + 8)
+        .revealAnimation(.spring(duration: 0.9, bounce: 0.2).delay(0.1))
     }
 
     private func row(_ wait: SlowApplication) -> some View {

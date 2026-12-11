@@ -7,6 +7,7 @@ struct ReplyTimingCard: View {
     let timing: Insight<ReplyTiming>
     let followUps: Insight<FollowUpEffect>
     @State private var selectedDay: Int?
+    @Environment(\.isRevealed) private var revealed
 
     var body: some View {
         switch timing {
@@ -28,7 +29,8 @@ struct ReplyTimingCard: View {
         return Chart {
             ForEach(timing.curve, id: \.day) { point in
                 LineMark(x: .value("Days since applying", point.day),
-                         y: .value("Chance of a reply", point.chance))
+                         // Starts flat at 100% and settles to the real curve.
+                         y: .value("Chance of a reply", revealed ? point.chance : 1))
                     .interpolationMethod(.stepEnd)
                     .lineStyle(StrokeStyle(lineWidth: 2))
                     .foregroundStyle(.tint)
@@ -36,6 +38,7 @@ struct ReplyTimingCard: View {
             RuleMark(x: .value("Follow up", timing.followUpDay))
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 .foregroundStyle(.secondary)
+                .opacity(revealed ? 1 : 0)
                 .annotation(position: .top, alignment: .trailing) {
                     Text("Follow up").font(.caption2).foregroundStyle(.secondary)
                 }
@@ -43,6 +46,7 @@ struct ReplyTimingCard: View {
                 RuleMark(x: .value("Unlikely", timing.giveUpDay))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                     .foregroundStyle(.secondary)
+                    .opacity(revealed ? 1 : 0)
                     .annotation(position: .top, alignment: .leading) {
                         Text("Unlikely").font(.caption2).foregroundStyle(.secondary)
                     }
@@ -69,6 +73,7 @@ struct ReplyTimingCard: View {
         .chartXSelection(value: $selectedDay)
         .frame(height: 180)
         .padding(.top, 16)  // room for the rule labels above the plot
+        .revealAnimation(.easeOut(duration: 1.2).delay(0.1))
         .accessibilityLabel("Chance a reply still comes, by days since applying")
     }
 
