@@ -2,211 +2,219 @@ import Foundation
 import Testing
 @testable import NextStep
 
-/// Cut-down copies of real responses (December 2026), keeping the fields the
-/// importer reads.
-private enum Sample {
-    static let greenhouseJob = """
-    {"id": 8945798002, "title": "Account Executive, Media &amp; Entertainment",
-     "company_name": "Discord",
-     "location": {"name": "Los Angeles Metropolitan Area or New York City Metropolitan Area"},
-     "pay_input_ranges": [{"min_cents": 27200000, "max_cents": 30600000, "currency_type": "USD",
-                           "title": "On Target Earnings"}]}
-    """
+// MARK: Page text
 
-    static let leverPosting = """
-    {"id": "b24fe5e5-dcb2-4238-a883-5fdb6bd404db", "text": "Accounting Analyst, Content Accounting",
-     "categories": {"department": "Finance", "location": "New York, NY", "team": "Accounting"},
-     "workplaceType": "hybrid",
-     "salaryRange": {"min": 75645, "currency": "USD", "interval": "per-year-salary", "max": 94556}}
-    """
+struct PostingTextTests {
+    private let url = URL(string: "https://jobs.example.com/1")!
 
-    static let leverPage = """
-    <html><head><meta property="og:title" content="Spotify - Accounting Analyst, Content Accounting">
-    <script type="application/ld+json">{"@context" : "http://schema.org","@type" : "JobPosting",
-    "title" : "Accounting Analyst, Content Accounting",
-    "hiringOrganization" : {"@type" : "Organization","name": "Spotify"},
-    "jobLocation":{"@type" : "Place","address" : {"@type" : "PostalAddress",
-    "addressLocality" : "New York, NY","addressRegion" : null,"addressCountry" : null}},
-    "employmentType" : null,"datePosted" : "2026-11-13"}</script></head><body></body></html>
-    """
+    @Test func cleansThePageAndDropsItsFurniture() {
+        let page = PageText(title: "iOS Engineer – Acme", text: """
+            Skip to main content
+            Sign in
+            iOS   Engineer
+            Acme · San Francisco, CA
 
-    static let ashbyBoard = """
-    {"apiVersion": "1", "jobs": [
-      {"id": "11111111-0000-0000-0000-000000000000", "title": "Some Other Job", "location": "Remote"},
-      {"id": "8fb1615c-34bf-47c4-a1d1-b7b2f836bbd3",
-       "title": "Technical Program Manager, Compute Infrastructure",
-       "location": "San Francisco", "isRemote": true, "workplaceType": "Hybrid",
-       "compensation": {"summaryComponents": [
-         {"compensationType": "Salary", "interval": "1 YEAR", "currencyCode": "USD",
-          "minValue": 207000, "maxValue": 285000},
-         {"compensationType": "EquityCashValue", "interval": "1 YEAR", "currencyCode": "USD",
-          "minValue": null, "maxValue": null}]}}]}
-    """
+            Apply now
+            iOS Engineer
+            Accept all
+            """, finalURL: url)
+        #expect(PostingText.source(of: page).lines == ["iOS Engineer – Acme", "iOS Engineer", "Acme · San Francisco, CA"])
+    }
 
-    static let ashbyPage = """
-    <script type="application/ld+json">{"@context":"https://schema.org/","@type":"JobPosting",
-    "title":"Technical Program Manager, Compute Infrastructure",
-    "hiringOrganization":{"@type":"Organization","name":"OpenAI","sameAs":"https://openai.com/"},
-    "jobLocation":{"@type":"Place","address":{"@type":"PostalAddress","addressLocality":"San Francisco",
-    "addressRegion":"California","addressCountry":"United States"}}}</script>
-    """
+    @Test func keepsThePostingsSchemaDataWithoutItsDescription() {
+        let jsonLD = """
+            {"@context": "https://schema.org", "@graph": [
+              {"@type": "Organization", "name": "Acme"},
+              {"@type": "JobPosting", "title": "iOS Engineer", "description": "<p>Very long…</p>",
+               "hiringOrganization": {"@type": "Organization", "name": "Acme", "logo": "https://acme.com/logo.png"},
+               "baseSalary": {"currency": "USD", "value": {"minValue": 150000, "maxValue": 180000, "unitText": "YEAR"}}}]}
+            """
+        let line = PostingText.compactJobPosting(fromJSON: jsonLD)
+        #expect(line?.hasPrefix("JobPosting data: ") == true)
+        #expect(line?.contains("150000") == true)
+        #expect(line?.contains("Very long") == false)
+        #expect(line?.contains("logo") == false)
+        #expect(PostingText.compactJobPosting(fromJSON: #"{"@type": "Organization", "name": "Acme"}"#) == nil)
+        #expect(PostingText.compactJobPosting(fromJSON: "not json") == nil)
+    }
 
-    /// A careers page that isn't on any hiring system we know, in an `@graph`,
-    /// with an hourly wage as strings.
-    static let careersPage = """
-    <script type='application/ld+json'>{"@context":"https://schema.org","@graph":[
-      {"@type":"WebSite","name":"Acme Careers"},
-      {"@type":"JobPosting","title":"Junior Barista &#8211; Downtown",
-       "hiringOrganization":"Acme Coffee",
-       "jobLocationType":"TELECOMMUTE",
-       "jobLocation":[{"@type":"Place","address":{"addressLocality":"Portland","addressRegion":"OR"}}],
-       "baseSalary":{"@type":"MonetaryAmount","currency":"usd",
-         "value":{"@type":"QuantitativeValue","minValue":"18.50","maxValue":"22","unitText":"HOUR"}}}]}
-    </script>
-    """
+    @Test func trimmingKeepsTheTopAndThePayFromFurtherDown() {
+        let lines = ["Senior iOS Engineer", "Acme", "Remote, US"]
+            + (1...50).map { "About us paragraph \($0) with plenty of words in it." }
+            + ["The base salary range is $150,000 – $180,000 per year."]
+        let text = PostingText.trimmed(lines, toCharacters: 300)
+        #expect(text.count <= 300)
+        #expect(text.hasPrefix("Senior iOS Engineer\nAcme\nRemote, US"))
+        #expect(text.hasSuffix("$150,000 – $180,000 per year."))
+    }
 
-    static let greenhouseEmbedPage = """
-    <div id="grnhse_app"></div>
-    <script src="https://boards.greenhouse.io/embed/job_board/js?for=discord"></script>
-    """
+    @Test func trimmingKeepsPageOrder() {
+        let text = PostingText.trimmed(["Title", "Pay: $40/hr", "Details"], toCharacters: 1_000)
+        #expect(text == "Title\nPay: $40/hr\nDetails")
+    }
+
+    @Test func spotsLinesAboutPay() {
+        #expect(PostingText.isAboutPay("Compensation: competitive"))
+        #expect(PostingText.isAboutPay("$45 – $60"))
+        #expect(PostingText.isAboutPay("€55.000 brutto"))
+        #expect(!PostingText.isAboutPay("We're a remote-first team"))
+        #expect(!PostingText.isAboutPay("Founded in 2015"))
+    }
 }
 
+// MARK: Checking the model's answer
+
+struct PostingExtractionTests {
+    private let page = PostingText.searchable("""
+        Senior iOS Engineer
+        Acme Robotics
+        San Francisco, CA (Hybrid)
+        The pay range for this role is $150K – $180K per year.
+        """)
+
+    @Test func keepsWhatThePageSays() {
+        let answer = ModelPosting(roleTitle: "Senior iOS Engineer", companyName: "Acme Robotics",
+                                  location: "San Francisco, CA", workMode: .hybrid,
+                                  salaryMin: 150_000, salaryMax: 180_000, salaryCurrency: "usd", salaryPeriod: .year)
+        let details = PostingExtraction.details(from: answer, searchText: page)
+        #expect(details == PostingDetails(roleTitle: "Senior iOS Engineer", companyName: "Acme Robotics",
+                                          location: "San Francisco, CA", workMode: .hybrid,
+                                          salaryMin: 150_000, salaryMax: 180_000, salaryCurrency: "USD",
+                                          salaryPeriod: .year))
+    }
+
+    @Test func dropsWhatThePageDoesntSay() {
+        let answer = ModelPosting(roleTitle: "Staff iOS Engineer", companyName: "Acme Robotics",
+                                  location: "New York, NY", salaryMin: 200_000, salaryMax: 250_000)
+        let details = PostingExtraction.details(from: answer, searchText: page)
+        #expect(details.roleTitle == nil)
+        #expect(details.companyName == "Acme Robotics")
+        #expect(details.location == nil)
+        #expect(details.salaryMin == nil && details.salaryMax == nil)
+    }
+
+    @Test func fixesPayCopiedInThousands() {
+        let details = PostingExtraction.details(from: ModelPosting(salaryMin: 150, salaryMax: 180), searchText: page)
+        #expect(details.salaryMin == 150_000)
+        #expect(details.salaryMax == 180_000)
+        #expect(details.salaryPeriod == .year)  // implied by the amount
+    }
+
+    @Test func hourlyPayWithCentsStillMatches() {
+        let text = PostingText.searchable("Pay: $45.50 - $60.25 an hour")
+        let details = PostingExtraction.details(
+            from: ModelPosting(salaryMin: 45, salaryMax: 60, salaryPeriod: .hour), searchText: text)
+        #expect(details.salaryMin == 45)
+        #expect(details.salaryMax == 60)
+    }
+
+    @Test func aBackwardsRangeIsTurnedAround() {
+        let details = PostingExtraction.details(
+            from: ModelPosting(salaryMin: 180_000, salaryMax: 150_000), searchText: page)
+        #expect(details.salaryMin == 150_000)
+        #expect(details.salaryMax == 180_000)
+    }
+
+    @Test func aPageThatIsntAPostingGivesNothing() {
+        let answer = ModelPosting(isJobPosting: false, roleTitle: "Senior iOS Engineer")
+        #expect(PostingExtraction.details(from: answer, searchText: page).isEmpty)
+    }
+
+    @Test func readsAmountsHoweverTheyreWritten() {
+        let amounts = PostingExtraction.amounts(in: "$150,000 or 150000 or $150k or 1.2M or 45.50")
+        #expect(amounts.isSuperset(of: [150_000, 1_200_000, 46]))
+    }
+}
+
+// MARK: The importer
+
 struct JobPostingImporterTests {
-    private func json(_ text: String) throws -> Any {
-        try JSONSerialization.jsonObject(with: Data(text.utf8))
-    }
-
-    // MARK: Hiring system APIs
-
-    @Test func readsAGreenhouseJob() throws {
-        let details = JobPostingImporter.greenhouseJob(try json(Sample.greenhouseJob))
-        #expect(details.roleTitle == "Account Executive, Media & Entertainment")
-        #expect(details.companyName == "Discord")
-        #expect(details.location == "Los Angeles Metropolitan Area or New York City Metropolitan Area")
-        #expect(details.salaryMin == 272_000)
-        #expect(details.salaryMax == 306_000)
-        #expect(details.salaryCurrency == "USD")
-        #expect(details.salaryPeriod == .year)
-    }
-
-    @Test func readsALeverPosting() throws {
-        let details = JobPostingImporter.leverPosting(try json(Sample.leverPosting))
-        #expect(details.roleTitle == "Accounting Analyst, Content Accounting")
-        #expect(details.companyName == nil)  // supplied by the page
-        #expect(details.location == "New York, NY")
-        #expect(details.workMode == .hybrid)
-        #expect(details.salaryMin == 75_645)
-        #expect(details.salaryMax == 94_556)
-        #expect(details.salaryPeriod == .year)
-    }
-
-    @Test func picksTheLinkedJobFromAnAshbyBoard() throws {
-        let board = try json(Sample.ashbyBoard)
-        let details = JobPostingImporter.ashbyJob("8FB1615C-34BF-47C4-A1D1-B7B2F836BBD3", inBoard: board)
-        #expect(details.roleTitle == "Technical Program Manager, Compute Infrastructure")
-        #expect(details.workMode == .hybrid)  // workplaceType wins over isRemote
-        #expect(details.salaryMin == 207_000)
-        #expect(details.salaryMax == 285_000)
-        #expect(details.salaryPeriod == .year)
-        #expect(JobPostingImporter.ashbyJob("not-on-the-board", inBoard: board).isEmpty)
-    }
-
-    // MARK: Page data
-
-    @Test func readsJobPostingDataFromAPage() {
-        let details = JobPostingImporter.jobPosting(inHTML: Sample.leverPage)
-        #expect(details.roleTitle == "Accounting Analyst, Content Accounting")
-        #expect(details.companyName == "Spotify")
-        #expect(details.location == "New York, NY")
-    }
-
-    @Test func readsAJobPostingInsideAGraphWithAnHourlyWage() {
-        let details = JobPostingImporter.jobPosting(inHTML: Sample.careersPage)
-        #expect(details.roleTitle == "Junior Barista – Downtown")
-        #expect(details.companyName == "Acme Coffee")
-        #expect(details.location == "Portland, OR")
-        #expect(details.workMode == .remote)
-        #expect(details.salaryMin == 19)  // 18.50 rounds to a whole number
-        #expect(details.salaryMax == 22)
-        #expect(details.salaryCurrency == "usd")
-        #expect(details.salaryPeriod == .hour)
-    }
-
-    @Test func aPageWithoutJobDataGivesNothing() {
-        #expect(JobPostingImporter.jobPosting(inHTML: "<html><title>Sign in</title></html>").isEmpty)
-    }
-
-    @Test func findsTheGreenhouseBoardACareersPageEmbeds() {
-        #expect(JobPostingImporter.greenhouseBoard(inHTML: Sample.greenhouseEmbedPage) == "discord")
-        #expect(JobPostingImporter.greenhouseBoard(inHTML: Sample.careersPage) == nil)
-    }
-
-    // MARK: End to end, with a fake network
-
-    /// Serves canned responses by URL prefix and records what was asked for.
-    private final class FakeWeb: @unchecked Sendable {
-        var pages: [String: String] = [:]
-        private(set) var requested: [String] = []
-
-        func load(_ request: URLRequest) throws -> Data {
-            let url = request.url!.absoluteString
-            requested.append(url)
-            guard let page = pages.first(where: { url.hasPrefix($0.key) })?.value else {
-                throw JobPostingImportError.unreachable
-            }
-            return Data(page.utf8)
+    private struct FakePages: PageReading {
+        var page: PageText?
+        func read(_ url: URL) async throws -> PageText {
+            guard let page else { throw JobPostingImportError.unreachable }
+            return page
         }
     }
 
-    private func importer(_ web: FakeWeb) -> JobPostingImporter {
-        JobPostingImporter(load: { try web.load($0) })
+    /// Answers with `answer`, after throwing `tooLong` for texts over `fits`
+    /// characters; records the length of each text it's given.
+    private final class FakeModel: PostingExtracting, @unchecked Sendable {
+        var unavailableReason: JobPostingImportError?
+        var characterBudget = 4_000
+        var fits = Int.max
+        var answer: Result<ModelPosting, PostingModelError> = .success(ModelPosting())
+        private(set) var asked: [Int] = []
+
+        func extract(from text: String) async throws -> ModelPosting {
+            asked.append(text.count)
+            if text.count > fits { throw PostingModelError.tooLong }
+            return try answer.get()
+        }
+        func prewarm() {}
     }
 
-    @Test func aLeverLinkCombinesTheAPIAndThePage() async throws {
-        let web = FakeWeb()
-        web.pages = [
-            "https://jobs.lever.co/spotify/": Sample.leverPage,
-            "https://api.lever.co/v0/postings/spotify/b24fe5e5": Sample.leverPosting,
-        ]
-        let url = URL(string: "https://jobs.lever.co/spotify/b24fe5e5-dcb2-4238-a883-5fdb6bd404db")!
-        let posting = try await importer(web).details(for: url)
+    private let url = URL(string: "https://jobs.lever.co/acme/123")!
+    private var page: PageText {
+        PageText(title: "Acme - iOS Engineer", text: "iOS Engineer\nAcme\nRemote\n$140,000 - $170,000",
+                 finalURL: url)
+    }
+
+    @Test func readsThePageWithTheModel() async throws {
+        let model = FakeModel()
+        model.answer = .success(ModelPosting(roleTitle: "iOS Engineer", companyName: "Acme", workMode: .remote,
+                                             salaryMin: 140_000, salaryMax: 170_000, salaryCurrency: "USD"))
+        let posting = try await JobPostingImporter(pages: FakePages(page: page), model: model).details(for: url)
         #expect(posting.siteName == "Lever")
-        #expect(posting.details.companyName == "Spotify")  // from the page
-        #expect(posting.details.workMode == .hybrid)       // from the API
-        #expect(posting.details.salaryMax == 94_556)
+        #expect(posting.details.roleTitle == "iOS Engineer")
+        #expect(posting.details.salaryPeriod == .year)
     }
 
-    @Test func aCareersPageWithGhJidAsksGreenhouse() async throws {
-        let web = FakeWeb()
-        web.pages = [
-            "https://discord.com/careers": Sample.greenhouseEmbedPage,
-            "https://boards-api.greenhouse.io/v1/boards/discord/jobs/8945798002": Sample.greenhouseJob,
-        ]
-        let url = URL(string: "https://discord.com/careers?gh_jid=8945798002")!
-        let posting = try await importer(web).details(for: url)
-        #expect(posting.siteName == "Greenhouse")
-        #expect(posting.details.companyName == "Discord")
+    @Test func withoutAppleIntelligenceNothingIsLoaded() async {
+        let model = FakeModel()
+        model.unavailableReason = .needsAppleIntelligence(.turnedOff)
+        await #expect(throws: JobPostingImportError.needsAppleIntelligence(.turnedOff)) {
+            try await JobPostingImporter(pages: FakePages(page: nil), model: model).details(for: url)
+        }
+        #expect(model.asked.isEmpty)
     }
 
-    @Test func anUnreadablePageGivesEmptyDetails() async throws {
-        let web = FakeWeb()
-        web.pages = ["https://www.linkedin.com/jobs/view/123": "<html>Sign in to view</html>"]
-        let posting = try await importer(web).details(for: URL(string: "https://www.linkedin.com/jobs/view/123")!)
+    @Test func aPageTooLongIsRetriedWithLess() async throws {
+        let model = FakeModel()
+        model.characterBudget = 40
+        model.fits = 25
+        model.answer = .success(ModelPosting(companyName: "Acme"))
+        let posting = try await JobPostingImporter(pages: FakePages(page: page), model: model).details(for: url)
+        #expect(model.asked.count == 2)
+        #expect(posting.details.companyName == "Acme")
+    }
+
+    @Test func noAnswerGivesEmptyDetails() async throws {
+        let model = FakeModel()
+        model.answer = .failure(.noAnswer)
+        let posting = try await JobPostingImporter(pages: FakePages(page: page), model: model).details(for: url)
         #expect(posting.details.isEmpty)
-        #expect(posting.siteName == nil)
+        #expect(model.asked.count == 1)
     }
 
     @Test func anUnreachablePageThrows() async {
         await #expect(throws: JobPostingImportError.unreachable) {
-            try await importer(FakeWeb()).details(for: URL(string: "https://example.com/job/1")!)
+            try await JobPostingImporter(pages: FakePages(page: nil), model: FakeModel()).details(for: url)
         }
     }
 
-    @Test func onlyWebLinksAreFetched() async {
-        let web = FakeWeb()
+    @Test func onlyWebLinksAreRead() async {
+        let model = FakeModel()
         await #expect(throws: JobPostingImportError.notAWebLink) {
-            try await importer(web).details(for: URL(string: "mailto:jobs@example.com")!)
+            try await JobPostingImporter(pages: FakePages(page: page), model: model)
+                .details(for: URL(string: "mailto:jobs@example.com")!)
         }
-        #expect(web.requested.isEmpty)
+        #expect(model.asked.isEmpty)
+    }
+
+    @Test func namesTheSiteByItsLink() {
+        #expect(PostingMapping.siteName(for: URL(string: "https://job-boards.greenhouse.io/acme/jobs/1")!) == "Greenhouse")
+        #expect(PostingMapping.siteName(for: URL(string: "https://acme.wd5.myworkdayjobs.com/en-US/x")!) == "Workday")
+        #expect(PostingMapping.siteName(for: URL(string: "https://www.acme.com/careers/1")!) == "acme.com")
     }
 }

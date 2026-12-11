@@ -81,7 +81,7 @@ struct AddApplicationView: View {
     }
 
     private static let linkHint =
-        "Paste a job posting link to fill in the form. Works best with Greenhouse, Lever, Ashby and company career pages."
+        "Paste a job posting link and Apple Intelligence fills in the form, right on your iPhone."
 
     private func save() {
         // End editing first: a field still being edited writes its text back into

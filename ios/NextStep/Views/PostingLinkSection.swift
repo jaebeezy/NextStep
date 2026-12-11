@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The posting link, first in the Add and Edit forms. Pasting or entering a
-/// link reads the posting and fills in the form:
+/// link reads the posting with Apple's on-device model and fills in the form:
 ///
 /// - Empty fields fill straight away.
 /// - If the posting differs from something already there, a sheet lists each
@@ -29,6 +29,8 @@ struct PostingLinkSection: View {
         case upToDate(site: String?)
         case nothingFound
         case failed(String)
+        /// Reading needs Apple Intelligence; not an error the user made.
+        case needsAppleIntelligence(String)
     }
 
     var body: some View {
@@ -74,13 +76,17 @@ struct PostingLinkSection: View {
         } footer: {
             footer
         }
+        // Load the model while the user finds a link, so reading starts sooner.
+        .task { importer.prewarm() }
     }
 
     @ViewBuilder
     private var footer: some View {
         switch status {
-        case .idle, .loading:
+        case .idle:
             Text(hint)
+        case .loading:
+            Text("Reading the posting…")
         case let .filled(count, replaced, site, previous):
             HStack(alignment: .firstTextBaseline) {
                 let fields = count == 1 ? "1 field" : "\(count) fields"
@@ -101,6 +107,8 @@ struct PostingLinkSection: View {
             Text("Couldn't read the details from this page. Fill in the rest below.")
         case let .failed(message):
             Text(message).foregroundStyle(.red)
+        case let .needsAppleIntelligence(message):
+            Label(message, systemImage: "apple.intelligence")
         }
     }
 
@@ -133,16 +141,28 @@ struct PostingLinkSection: View {
                     fillEmptyFields(from: posting.details, url: url, site: posting.siteName,
                                     emptyStatus: .nothingFound)
                 }
-            } catch {
-                // LinkedIn, Indeed and other job boards turn away apps that
-                // aren't signed in, so their pages never load here. The link
-                // still says where the job was found.
-                if let source = PostingMapping.source(for: url), source != .companySite {
-                    fillEmptyFields(from: PostingDetails(), url: url, site: nil, emptyStatus: .nothingFound)
+            } catch let error as JobPostingImportError {
+                if case .needsAppleIntelligence = error {
+                    // The link itself can still set Found via.
+                    fillEmptyFields(from: PostingDetails(), url: url, site: nil,
+                                    emptyStatus: .needsAppleIntelligence(error.localizedDescription))
                 } else {
-                    status = .failed(error.localizedDescription)
+                    failed(error, url: url)
                 }
+            } catch {
+                failed(error, url: url)
             }
+        }
+    }
+
+    private func failed(_ error: any Error, url: URL) {
+        // LinkedIn, Indeed and other job boards turn away apps that aren't
+        // signed in, so their pages may not load here. The link still says
+        // where the job was found.
+        if let source = PostingMapping.source(for: url), source != .companySite {
+            fillEmptyFields(from: PostingDetails(), url: url, site: nil, emptyStatus: .nothingFound)
+        } else {
+            status = .failed(error.localizedDescription)
         }
     }
 

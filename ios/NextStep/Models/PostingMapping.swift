@@ -79,6 +79,20 @@ nonisolated enum PostingMapping {
         return .companySite
     }
 
+    /// The name to credit for a posting, by its link: the hiring system or job
+    /// board when it's a known one ("Greenhouse", "LinkedIn"), otherwise the
+    /// site's own address without "www.".
+    static func siteName(for url: URL) -> String? {
+        guard let host = url.host()?.lowercased(), !host.isEmpty else { return nil }
+        func on(_ domain: String) -> Bool { host == domain || host.hasSuffix("." + domain) }
+        let known = [("greenhouse.io", "Greenhouse"), ("lever.co", "Lever"), ("ashbyhq.com", "Ashby"),
+                     ("myworkdayjobs.com", "Workday"), ("smartrecruiters.com", "SmartRecruiters"),
+                     ("workable.com", "Workable"), ("linkedin.com", "LinkedIn"), ("indeed.com", "Indeed"),
+                     ("glassdoor.com", "Glassdoor"), ("wellfound.com", "Wellfound")]
+        if let name = known.first(where: { on($0.0) })?.1 { return name }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
     /// "Remote", "Hybrid", "OnSite", "TELECOMMUTE" and the like.
     static func workMode(from text: String) -> WorkMode? {
         let key = text.lowercased().filter(\.isLetter)

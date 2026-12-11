@@ -66,6 +66,17 @@ There are three model shapes, each kept in its own layer:
 
 Sign-in has its own port, `AuthClient`, with `SupabaseAuthClient` as the real implementation. `AuthModel` speaks only in the app's own types (`Session`, `SignUpResult`, `SignInError`), so its behaviour is tested against a fake client.
 
+## Reading a job posting link
+
+`JobPostingImporter` fills the form from a posting link, on the device:
+
+1. `WebPageReader` loads the link in an off-screen `WKWebView` (nothing stored), waits for JavaScript pages to settle, and takes the visible text and any schema.org `JobPosting` data.
+2. `PostingText` cleans that text and trims it to fit the model's small context window, keeping the top of the page and every line about pay.
+3. `PostingModelReader` asks Apple's on-device model (Foundation Models) to fill an `@Generable` `ExtractedPosting`, with greedy sampling so a page always gets the same answer. A page that doesn't fit is retried with less text.
+4. `PostingExtraction` keeps only what the page backs up: titles, companies and locations that appear in its text, and salaries whose numbers do.
+
+Without Apple Intelligence (an older iPhone, or turned off) nothing is read, and the form says why. The page reader and the model sit behind protocols, so tests use fakes.
+
 ## The add form's draft
 
 New applications are added from a sheet on the Applications list. The sheet edits `ApplicationDraftStore.draft`, not state of its own, and the store saves every change through its `DraftStorage` port (`UserDefaultsDraftStorage` in the app: one JSON value on the device). So:
