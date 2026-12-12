@@ -40,10 +40,7 @@ struct PostingLinkSection: View {
         Section {
             HStack {
                 TextField("Job posting link", text: $draft.jobUrl)
-                    .keyboardType(.URL)
-                    .textContentType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+                    .linkField()
                     .submitLabel(.go)
                     .onSubmit(readLink)
                 if case .loading = status {
@@ -73,9 +70,10 @@ struct PostingLinkSection: View {
                 PostingReviewSheet(review: review) { fields in
                     apply(fields, from: review)
                 }
+                .macSheetSize(width: 460, height: 440)
             }
         } header: {
-            Text("Posting").id(headerID)
+            Text("Posting").id(headerID ?? "posting")
         } footer: {
             footer
         }
@@ -102,7 +100,7 @@ struct PostingLinkSection: View {
                 Text(site.map { "\(verb) \(fields) from \($0)." } ?? "\(verb) \(fields) from the page.")
                 Spacer()
                 Button("Undo") {
-                    UIApplication.shared.endEditing()
+                    endTextEditing()
                     draft = previous
                     status = .idle
                 }
@@ -129,7 +127,7 @@ struct PostingLinkSection: View {
             status = .failed(JobPostingImportError.notAWebLink.localizedDescription)
             return
         }
-        UIApplication.shared.endEditing()
+        endTextEditing()
         draft.jobUrl = url.absoluteString
         status = .loading
         Task {
@@ -229,7 +227,7 @@ private struct PostingReviewSheet: View {
                 }
             }
             .navigationTitle(review.siteName.map { "Update from \($0)" } ?? "Update from Posting")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", systemImage: "xmark") { dismiss() }

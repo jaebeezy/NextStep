@@ -1,6 +1,11 @@
+import SwiftUI
+#if os(iOS)
 import EventKit
 import EventKitUI
-import SwiftUI
+import UIKit
+#else
+import AppKit
+#endif
 
 /// Interviews coming up, and past ones, on a month calendar or as a list.
 struct UpcomingView: View {
@@ -11,8 +16,14 @@ struct UpcomingView: View {
     @Environment(JobStore.self) private var store
     @AppStorage("upcomingMode") private var mode: Mode = .calendar
     @State private var selectedDay = Calendar.current.startOfDay(for: .now)
-    /// The interview waiting in the Add to Calendar sheet.
+    /// The interview waiting in the Add to Calendar sheet (iPhone only).
     @State private var addingToCalendar: UpcomingInterview?
+    @State private var calendarError: String?
+    #if os(macOS)
+    /// The clicked interview, which opens its application: a click on a Mac
+    /// list row selects it rather than following a link in it.
+    @State private var openedInterview: UpcomingInterview?
+    #endif
 
     private var agenda: Agenda {
         UpcomingQueries.agenda(store.applications, timelines: store.allTimelines)
@@ -21,7 +32,7 @@ struct UpcomingView: View {
     var body: some View {
         NavigationStack {
             let agenda = agenda
-            List {
+            agendaList {
                 switch mode {
                 case .calendar: calendarSections(agenda)
                 case .list: listSections(agenda)
@@ -35,7 +46,7 @@ struct UpcomingView: View {
             .overlay { emptyState(agenda) }
             .accountButton()
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .barTrailing) {
                     // In the toolbar, so it stays in reach however far the list scrolls.
                     Button(mode == .calendar ? "Show as List" : "Show as Calendar",
                            systemImage: mode == .calendar ? "list.bullet" : "calendar") {
@@ -43,9 +54,17 @@ struct UpcomingView: View {
                     }
                 }
             }
+            #if os(iOS)
             .sheet(item: $addingToCalendar) { interview in
                 CalendarEventSheet(interview: interview)
                     .ignoresSafeArea()
+            }
+            #endif
+            .alert("Couldn't add to Calendar",
+                   isPresented: Binding(get: { calendarError != nil }, set: { if !$0 { calendarError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(calendarError ?? "")
             }
         }
     }
@@ -96,21 +115,61 @@ struct UpcomingView: View {
 
     // MARK: Rows
 
+    /// The list, with a selection on Mac that opens the clicked interview's
+    /// application. Only interview rows are tagged, so nothing else selects.
+    @ViewBuilder
+    private func agendaList<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        #if os(macOS)
+        List(selection: $openedInterview, content: content)
+            .navigationDestination(item: $openedInterview) { interview in
+                ApplicationDetailView(applicationID: interview.application.id)
+            }
+        #else
+        List(content: content)
+        #endif
+    }
+
+    @ViewBuilder
     private func interviewLink(_ interview: UpcomingInterview, showsDate: Bool) -> some View {
-        NavigationLink(value: interview.application.id) {
+        #if os(macOS)
+        interviewActions(InterviewRow(interview: interview, showsDate: showsDate).tag(interview), interview)
+        #else
+        interviewActions(NavigationLink(value: interview.application.id) {
             InterviewRow(interview: interview, showsDate: showsDate)
-        }
+        }, interview)
+        #endif
+    }
+
+    private func interviewActions(_ row: some View, _ interview: UpcomingInterview) -> some View {
+        row
         .swipeActions(edge: .leading) {
             if interview.date > .now {
-                Button("Add to Calendar", systemImage: "calendar.badge.plus") { addingToCalendar = interview }
+                Button("Add to Calendar", systemImage: "calendar.badge.plus") { addToCalendar(interview) }
                     .tint(.blue)
             }
         }
         .contextMenu {
             if interview.date > .now {
-                Button("Add to Calendar", systemImage: "calendar.badge.plus") { addingToCalendar = interview }
+                Button("Add to Calendar", systemImage: "calendar.badge.plus") { addToCalendar(interview) }
             }
         }
+    }
+
+    /// iPhone: the system's new-event sheet. Mac: an .ics file, which
+    /// Calendar opens with an offer to add it.
+    private func addToCalendar(_ interview: UpcomingInterview) {
+        #if os(iOS)
+        addingToCalendar = interview
+        #else
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(InterviewCalendarFile.fileName(for: interview))
+        do {
+            try InterviewCalendarFile.contents(for: interview).write(to: url, atomically: true, encoding: .utf8)
+            NSWorkspace.shared.open(url)
+        } catch {
+            calendarError = error.localizedDescription
+        }
+        #endif
     }
 
     @ViewBuilder
@@ -166,7 +225,7 @@ private struct MarkerLegend: View {
     var body: some View {
         HStack(spacing: 14) {
             item("Interview", color: .accentColor)
-            item("Past interview", color: Color(.systemGray3))
+            item("Past interview", color: Color.pastGray)
         }
         .font(.caption)
     }
@@ -182,6 +241,8 @@ private struct MarkerLegend: View {
 }
 
 // MARK: The month calendar
+
+#if os(iOS)
 
 /// Apple's month calendar (`UICalendarView`), with dots under days that
 /// hold interviews or follow-ups, and the selected day bound to `selectedDay`.
@@ -327,6 +388,112 @@ private struct CalendarEventSheet: UIViewControllerRepresentable {
         }
     }
 }
+
+#else
+
+/// A month calendar for the Mac, which has no `UICalendarView`: the month's
+/// days with a dot under each that holds interviews, and the selected day
+/// bound to `selectedDay`.
+private struct AgendaCalendar: View {
+    let markers: [DateComponents: DayMarkers]
+    @Binding var selectedDay: Date
+    /// The first day of the month on show.
+    @State private var month: Date
+
+    private let calendar = Calendar.current
+
+    init(markers: [DateComponents: DayMarkers], selectedDay: Binding<Date>) {
+        self.markers = markers
+        _selectedDay = selectedDay
+        _month = State(initialValue: Calendar.current.dateInterval(of: .month, for: selectedDay.wrappedValue)?.start
+                       ?? selectedDay.wrappedValue)
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Text(month.formatted(.dateTime.month(.wide).year()))
+                    .font(.title3.bold())
+                Spacer()
+                Button("Previous Month", systemImage: "chevron.left") { move(by: -1) }
+                Button("Today") {
+                    selectedDay = calendar.startOfDay(for: .now)
+                    month = calendar.dateInterval(of: .month, for: .now)?.start ?? month
+                }
+                Button("Next Month", systemImage: "chevron.right") { move(by: 1) }
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+
+            let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
+            LazyVGrid(columns: columns, spacing: 6) {
+                ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
+                    Text(symbol)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(Array(days.enumerated()), id: \.offset) { _, day in
+                    if let day { dayCell(day) } else { Color.clear.frame(height: 1) }
+                }
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func dayCell(_ day: Date) -> some View {
+        let selected = calendar.isDate(day, inSameDayAs: selectedDay)
+        let today = calendar.isDateInToday(day)
+        let marker = markers[Agenda.day(day, calendar)]
+        return Button {
+            selectedDay = day
+        } label: {
+            VStack(spacing: 3) {
+                Text(day.formatted(.dateTime.day()))
+                    .font(.body.monospacedDigit().weight(today ? .semibold : .regular))
+                    .foregroundStyle(selected ? AnyShapeStyle(.white) : today ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                    .frame(width: 30, height: 30)
+                    .background {
+                        if selected { Circle().fill(.tint) }
+                    }
+                HStack(spacing: 3) {
+                    if marker?.upcomingInterview == true { dot(.accentColor) }
+                    if marker?.pastInterview == true { dot(.pastGray) }
+                }
+                .frame(height: 5)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(day.formatted(date: .complete, time: .omitted))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func dot(_ color: Color) -> some View {
+        Circle().fill(color).frame(width: 5, height: 5)
+    }
+
+    private func move(by months: Int) {
+        if let moved = calendar.date(byAdding: .month, value: months, to: month) { month = moved }
+    }
+
+    /// The short weekday names, starting on the calendar's first weekday.
+    private var weekdaySymbols: [String] {
+        let symbols = calendar.veryShortStandaloneWeekdaySymbols
+        let first = calendar.firstWeekday - 1
+        return Array(symbols[first...] + symbols[..<first])
+    }
+
+    /// The month's days, after blanks for the days before the 1st in its first week.
+    private var days: [Date?] {
+        guard let range = calendar.range(of: .day, in: .month, for: month) else { return [] }
+        let leading = (calendar.component(.weekday, from: month) - calendar.firstWeekday + 7) % 7
+        return Array(repeating: nil, count: leading)
+            + range.compactMap { calendar.date(byAdding: .day, value: $0 - 1, to: month) }
+    }
+}
+
+#endif
 
 #Preview {
     UpcomingView().dependencies(.preview())

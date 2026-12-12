@@ -24,6 +24,12 @@ struct MainTabView: View {
                 InsightsView()
             }
         }
+        #if os(macOS)
+        // A sidebar on Mac, where a tab bar along the bottom would look out of place.
+        .tabViewStyle(.sidebarAdaptable)
+        #endif
+        // View > Refresh (⌘R) on Mac and iPad keyboards.
+        .focusedSceneValue(\.refreshApplications) { Task { await store.refresh(force: true) } }
         // Cached data first, then a sync; again whenever the app comes back.
         .task {
             showSharedLinks()

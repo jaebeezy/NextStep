@@ -18,6 +18,10 @@ struct ApplicationListView: View {
     /// A link shared from another app while the draft held something else,
     /// waiting on the user to replace the draft or not.
     @State private var sharedLink: URL?
+    #if os(macOS)
+    /// The clicked row, which opens its application (see `applicationList`).
+    @State private var openedID: UUID?
+    #endif
 
     private var rows: [ApplicationSummary] {
         ApplicationQueries.rows(store.applications, status: statusFilter, search: search,
@@ -26,18 +30,7 @@ struct ApplicationListView: View {
 
     var body: some View {
         NavigationStack {
-            List(rows) { app in
-                NavigationLink(value: app.id) {
-                    ApplicationRow(application: app)
-                }
-                // No full swipe: deleting takes the whole timeline, so it always asks first.
-                .swipeActions(allowsFullSwipe: false) {
-                    Button("Delete", systemImage: "trash", role: .destructive) { deleting = app }
-                }
-                .contextMenu {
-                    Button("Delete", systemImage: "trash", role: .destructive) { deleting = app }
-                }
-            }
+            applicationList
             .navigationTitle("Applications")
             .navigationDestination(for: UUID.self) { id in
                 ApplicationDetailView(applicationID: id)
@@ -47,15 +40,18 @@ struct ApplicationListView: View {
             .overlay { emptyState }
             .accountButton()
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { sortMenu }
-                ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .barTrailing) { sortMenu }
+                ToolbarSpacer(.fixed, placement: .barTrailing)
+                ToolbarItem(placement: .barTrailing) {
                     Button("Add Application", systemImage: "plus") { isAdding = true }
                 }
             }
             .sheet(isPresented: $isAdding) {
                 AddApplicationView()
+                    .macSheetSize(width: 520, height: 640)
             }
+            // File > New Application (⌘N) on Mac and iPad keyboards.
+            .focusedSceneValue(\.newApplication) { isAdding = true }
             .onChange(of: sortKey) { _, key in ascending = key.defaultAscending }
             // Links from the share sheet: on opening, on coming back to the
             // app, and after the form closes, in case more are waiting.
@@ -108,6 +104,37 @@ struct ApplicationListView: View {
     private func start(from link: URL) {
         drafts.start(from: link)
         isAdding = true
+    }
+
+    /// iPhone: each row is a link. Mac: a click selects a row rather than
+    /// following a link in it, so the list has a selection, and selecting a
+    /// row opens its application. Going back clears the selection.
+    @ViewBuilder private var applicationList: some View {
+        #if os(macOS)
+        List(rows, selection: $openedID) { app in
+            row(app)
+        }
+        .navigationDestination(item: $openedID) { id in
+            ApplicationDetailView(applicationID: id)
+        }
+        #else
+        List(rows) { app in
+            NavigationLink(value: app.id) {
+                row(app)
+            }
+        }
+        #endif
+    }
+
+    private func row(_ app: ApplicationSummary) -> some View {
+        ApplicationRow(application: app)
+            // No full swipe: deleting takes the whole timeline, so it always asks first.
+            .swipeActions(allowsFullSwipe: false) {
+                Button("Delete", systemImage: "trash", role: .destructive) { deleting = app }
+            }
+            .contextMenu {
+                Button("Delete", systemImage: "trash", role: .destructive) { deleting = app }
+            }
     }
 
     private func delete(_ app: ApplicationSummary) {

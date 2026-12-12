@@ -34,7 +34,7 @@ struct EditApplicationView: View {
                                       failedSaves: failedSaves, showsJobURL: false)
             }
             .navigationTitle("Edit Application")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .scrollDismissesKeyboard(.interactively)
             .interactiveDismissDisabled(hasEdits || isSaving)
             .toolbar {

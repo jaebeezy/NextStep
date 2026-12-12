@@ -84,7 +84,7 @@ struct ReplyTimingCard: View {
                 let chance = point.chance.formatted(.percent.precision(.fractionLength(0)))
                 Text("\(Text("After \(dayText(Double(day))) · ").foregroundStyle(.secondary))\(Text("\(chance) chance a reply still comes").bold())")
             } else {
-                Text("Touch the chart to read any day.").foregroundStyle(.secondary)
+                Text("\(pickVerb) the chart to read any day.").foregroundStyle(.secondary)
             }
         }
         .font(.caption)

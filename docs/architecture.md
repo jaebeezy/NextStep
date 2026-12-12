@@ -60,6 +60,17 @@ There are three model shapes, each kept in its own layer:
 | Persistence | `CachedApplication`, `CachedEvent`, `SyncState` | Data/Local (SwiftData `@Model`) |
 | Domain | `ApplicationSummary`, `TimelineEvent`, `ApplicationInput` | Models (what views and state use) |
 
+## iPhone and Mac
+
+One app target builds for both (`SUPPORTED_PLATFORMS` includes `macosx`): a native SwiftUI Mac app, not Catalyst. Almost every view is shared. `Views/Utilities/Platform.swift` holds the few differences, so views don't need `#if os()`: keyboard and text-entry modifiers (`linkField()`, `numberField()`…), toolbar placements (`.barLeading`, `.barTrailing`), system colors, and wording such as "iPhone" or "Touch and hold".
+
+On Mac:
+
+- The tabs become a sidebar (`.sidebarAdaptable`), and File > New Application (⌘N) and View > Refresh (⌘R) come from `NextStepCommands` through focused values. iPad keyboards get the same shortcuts.
+- Sheets get a grouped form and an opening size (`macSheetSize`).
+- Upcoming's month calendar is a SwiftUI grid, since `UICalendarView` is iPhone-only. Add to Calendar writes an .ics file (`InterviewCalendarFile`) and opens it in Calendar, since EventKitUI's new-event sheet is iPhone-only too.
+- The app is sandboxed with outgoing network access only (`NextStep-macOS.entitlements`). The share extension is iPhone-only for now.
+
 ## Composition and sign-in
 
 `AppDependencies.live()` builds everything once, in `NextStepApp`: the store, its repository and remote, the auth model and the posting importer. Screens read them from the environment, so previews use `AppDependencies.preview()` (sample data, no network) and the unit-test run builds nothing at all.

@@ -39,17 +39,14 @@ struct SignInView: View {
 
                 VStack(spacing: 12) {
                     TextField("Email", text: $email)
-                        .textContentType(.emailAddress)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                        .emailField()
                         .focused($focus, equals: .email)
                         .submitLabel(.next)
                         .onSubmit { focus = .password }
                         .fieldStyle()
 
                     SecureField(mode == .signIn ? "Password" : "Password (6+ characters)", text: $password)
-                        .textContentType(mode == .signIn ? .password : .newPassword)
+                        .passwordField(new: mode != .signIn)
                         .focused($focus, equals: .password)
                         .submitLabel(.go)
                         .onSubmit { if canSubmit { submit() } }
@@ -106,7 +103,7 @@ struct SignInView: View {
                                     set: { if !$0 { confirmationSentTo = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("We sent a confirmation link to \(confirmationSentTo ?? "your email"). Open it on this iPhone to finish signing in.")
+            Text("We sent a confirmation link to \(confirmationSentTo ?? "your email"). Open it on this \(deviceName) to finish signing in.")
         }
     }
 
@@ -222,7 +219,10 @@ struct SignInView: View {
 
 private extension View {
     func fieldStyle() -> some View {
-        padding().background(.fill.tertiary, in: .rect(cornerRadius: 14))
+        // Plain, so the Mac doesn't draw its own bordered field inside the box.
+        textFieldStyle(.plain)
+            .padding()
+            .background(.fill.tertiary, in: .rect(cornerRadius: 14))
     }
 }
 

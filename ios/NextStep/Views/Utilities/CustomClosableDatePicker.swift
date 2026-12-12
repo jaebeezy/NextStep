@@ -40,7 +40,7 @@ struct CustomClosableDatePicker: View {
         Button {
             // Otherwise the text field being edited takes focus back when the
             // calendar closes, and the keyboard pops up again.
-            UIApplication.shared.endEditing()
+            endTextEditing()
             isOpen = true
         } label: {
             Text(selection, format: .dateTime.month(.abbreviated).day().year())

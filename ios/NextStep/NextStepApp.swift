@@ -32,7 +32,39 @@ struct NextStepApp: App {
                     .onOpenURL { url in Task { await dependencies.auth.handle(url) } }
             }
         }
+        #if os(macOS)
+        .defaultSize(width: 1000, height: 720)
+        #endif
+        .commands { NextStepCommands() }
     }
+}
+
+/// Menu commands, for the Mac's menu bar and iPad keyboard shortcuts. Each
+/// works when the window's views have offered it (see `FocusedValues`).
+struct NextStepCommands: Commands {
+    @FocusedValue(\.newApplication) private var newApplication
+    @FocusedValue(\.refreshApplications) private var refresh
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Application") { newApplication?() }
+                .keyboardShortcut("n")
+                .disabled(newApplication == nil)
+        }
+        CommandGroup(before: .toolbar) {
+            Button("Refresh") { refresh?() }
+                .keyboardShortcut("r")
+                .disabled(refresh == nil)
+            Divider()
+        }
+    }
+}
+
+extension FocusedValues {
+    /// Opens the New Application form; offered by the Applications tab.
+    @Entry var newApplication: (() -> Void)?
+    /// Syncs with the server now.
+    @Entry var refreshApplications: (() -> Void)?
 }
 
 /// Shows sign-in until there is a session, then the tabbed app.

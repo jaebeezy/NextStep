@@ -26,7 +26,7 @@ struct AddApplicationView: View {
                     Section {
                         Button("Clear Form", role: .destructive) {
                             // Put the keyboard away now, so confirming only has to swap the values.
-                            UIApplication.shared.endEditing()
+                            endTextEditing()
                             confirmingClear = true
                         }
                         .frame(maxWidth: .infinity)
@@ -36,7 +36,7 @@ struct AddApplicationView: View {
                 }
             }
             .navigationTitle("New Application")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .scrollDismissesKeyboard(.interactively)
             .interactiveDismissDisabled(isSaving)
             .toolbar {
@@ -62,6 +62,7 @@ struct AddApplicationView: View {
                     clear()
                     confirmingClear = false
                 }
+                .macSheetSize(width: 340)
             }
             .alert("Couldn't save", isPresented: Binding(get: { saveError != nil },
                                                          set: { if !$0 { saveError = nil } })) {
@@ -74,19 +75,19 @@ struct AddApplicationView: View {
 
     /// Ends editing first: a field being edited keeps showing its old text otherwise.
     private func clear() {
-        UIApplication.shared.endEditing()
+        endTextEditing()
         drafts.discard()
         failedSaves = 0
         formGeneration += 1
     }
 
     private static let linkHint =
-        "Paste a job posting link and Apple Intelligence fills in the form, right on your iPhone."
+        "Paste a job posting link and Apple Intelligence fills in the form, right on your \(deviceName)."
 
     private func save() {
         // End editing first: a field still being edited writes its text back into
         // the draft as the sheet closes, after the draft has been discarded.
-        UIApplication.shared.endEditing()
+        endTextEditing()
         // Problems with what was typed show on the form; the alert is for the server.
         guard drafts.draft.issues.isEmpty else {
             failedSaves += 1
@@ -98,7 +99,9 @@ struct AddApplicationView: View {
             do {
                 try await store.logApplication(drafts.draft.input)
                 // Played here, not with .sensoryFeedback: the sheet is on its way out.
+                #if os(iOS)
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
+                #endif
                 drafts.discard()
                 dismiss()
             } catch {
@@ -134,6 +137,9 @@ private struct ClearConfirmationSheet: View {
             .padding(.top, 8)
         }
         .padding(.horizontal, 24)
+        #if os(macOS)
+        .padding(.vertical, 24)
+        #endif
         .presentationDetents([.height(230)])
     }
 }
@@ -164,13 +170,13 @@ struct ApplicationFormFields: View {
         Section {
             VStack(alignment: .leading, spacing: 4) {
                 TextField("Job title", text: $draft.roleTitle)
-                    .textInputAutocapitalization(.words)
+                    .wordsField()
                     .focused($focused, equals: .roleTitle)
                 issueMessage(for: .roleTitle)
             }
             VStack(alignment: .leading, spacing: 4) {
                 TextField("Company", text: $draft.companyName)
-                    .textInputAutocapitalization(.words)
+                    .wordsField()
                     .autocorrectionDisabled()
                     .focused($focused, equals: .companyName)
                 issueMessage(for: .companyName)
@@ -178,7 +184,7 @@ struct ApplicationFormFields: View {
             suggestionRows(for: $draft.companyName, from: { $0.companyName }, systemImage: "building.2")
             CustomClosableDatePicker(title: "Applied", selection: $draft.appliedAt, range: ...latestAppliedDate)
         } header: {
-            Text("Role").id(topID)
+            Text("Role").id(topID ?? "role")
         } footer: {
             Text("Job title and company are required.")
         }
@@ -206,11 +212,11 @@ struct ApplicationFormFields: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     TextField("Min", text: $draft.salaryMin)
-                        .keyboardType(.numberPad)
+                        .numberField()
                         .focused($focused, equals: .salaryMin)
                     Text("–").foregroundStyle(.secondary)
                     TextField("Max", text: $draft.salaryMax)
-                        .keyboardType(.numberPad)
+                        .numberField()
                         .focused($focused, equals: .salaryMax)
                 }
                 // Min and Max share this row, so either one's problem shows under both.
@@ -236,10 +242,7 @@ struct ApplicationFormFields: View {
         Section(showsJobURL ? "Posting" : "Notes") {
             if showsJobURL {
                 TextField("Job posting URL", text: $draft.jobUrl)
-                    .keyboardType(.URL)
-                    .textContentType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+                    .linkField()
             }
             TextField("Notes", text: $draft.notes, axis: .vertical)
                 .lineLimit(3...8)

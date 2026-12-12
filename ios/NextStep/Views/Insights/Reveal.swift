@@ -55,7 +55,7 @@ struct InsightCard<Content: View>: View {
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+        .background(Color.secondaryGroupedBackground, in: .rect(cornerRadius: 20))
         .onScrollVisibilityChange(threshold: 0.6) { visible in
             if visible { revealed = true }
         }

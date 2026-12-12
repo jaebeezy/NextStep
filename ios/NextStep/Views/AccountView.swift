@@ -18,7 +18,7 @@ private struct AccountButton: ViewModifier {
     func body(content: Content) -> some View {
         content
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .barLeading) {
                     Menu("Account", systemImage: "person.crop.circle") {
                         Section(email ?? "Signed in") {
                             Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right",

@@ -27,7 +27,7 @@ struct InsightsView: View {
                     .padding()
                 }
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Color.groupedBackground)
             .navigationTitle("Insights")
             .accountButton()
             .refreshable { await store.refresh(force: true) }
@@ -225,7 +225,7 @@ private struct StatTile: View {
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+        .background(Color.secondaryGroupedBackground, in: .rect(cornerRadius: 16))
         .accessibilityElement(children: .combine)
     }
 }

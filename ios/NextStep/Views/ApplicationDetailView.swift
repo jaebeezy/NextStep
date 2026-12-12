@@ -32,7 +32,7 @@ struct ApplicationDetailView: View {
                 ContentUnavailableView("Application Not Found", systemImage: "questionmark.folder")
             }
         }
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitle()
         .sheet(item: $eventSheet) { request in
             EventSheet(request: request,
                        range: ApplicationRules.eventDateRange(for: request.kind,
@@ -40,9 +40,11 @@ struct ApplicationDetailView: View {
                 save(request, type: type, date: date)
             }
             .presentationDetents([.medium])
+            .macSheetSize(width: 420, height: 380)
         }
         .sheet(item: $editing) { app in
             EditApplicationView(application: app, latestAppliedDate: latestAppliedDate)
+                .macSheetSize(width: 520, height: 640)
         }
         .alert("Couldn't update", isPresented: Binding(get: { errorMessage != nil },
                                                        set: { if !$0 { errorMessage = nil } })) {
@@ -99,7 +101,7 @@ struct ApplicationDetailView: View {
                 if let closing = ApplicationRules.closingStep(of: events) {
                     Text(Self.closedFooter(for: closing.kind))
                 } else if events.count > 1 {
-                    Text("Touch and hold a step to edit or delete it.")
+                    Text("\(contextMenuGesture) a step to edit or delete it.")
                 }
             }
         }
@@ -280,7 +282,7 @@ private struct EventSheet: View {
                                          range: range, includesTime: isInterview)
             }
             .navigationTitle(request.kind.title)
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", systemImage: "xmark") { dismiss() }
