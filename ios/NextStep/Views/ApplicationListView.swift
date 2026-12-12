@@ -2,6 +2,8 @@ import SwiftUI
 
 struct ApplicationListView: View {
     @Environment(JobStore.self) private var store
+    @Environment(ApplicationDraftStore.self) private var drafts
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var sortKey: SortKey = .applied
     @State private var ascending = false
@@ -13,6 +15,9 @@ struct ApplicationListView: View {
     /// Scene storage, so if iOS ends the app with the New Application sheet
     /// open, it opens again at relaunch (with its draft, which is kept apart).
     @SceneStorage("addingApplication") private var isAdding = false
+    /// A link shared from another app while the draft held something else,
+    /// waiting on the user to replace the draft or not.
+    @State private var sharedLink: URL?
 
     private var rows: [ApplicationSummary] {
         ApplicationQueries.rows(store.applications, status: statusFilter, search: search,
@@ -52,6 +57,23 @@ struct ApplicationListView: View {
                 AddApplicationView()
             }
             .onChange(of: sortKey) { _, key in ascending = key.defaultAscending }
+            // Links from the share sheet: on opening, on coming back to the
+            // app, and after the form closes, in case more are waiting.
+            .task { openSharedLink() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { openSharedLink() }
+            }
+            .onChange(of: isAdding) { _, adding in
+                if !adding { openSharedLink() }
+            }
+            .alert("Replace your draft?", isPresented: Binding(get: { sharedLink != nil },
+                                                               set: { if !$0 { sharedLink = nil } }),
+                   presenting: sharedLink) { link in
+                Button("Replace Draft", role: .destructive) { start(from: link) }
+                Button("Keep Draft", role: .cancel) {}
+            } message: { link in
+                Text("You have an unsaved application. Start a new one from the link you shared\(link.host().map { " from \($0)" } ?? "")?")
+            }
             .alert("Delete this application?", isPresented: Binding(get: { deleting != nil },
                                                                     set: { if !$0 { deleting = nil } }),
                    presenting: deleting) { app in
@@ -67,6 +89,25 @@ struct ApplicationListView: View {
                 Text(deleteError ?? "")
             }
         }
+    }
+
+    /// Takes the next link shared to NextStep into the New Application form.
+    /// An empty draft takes it straight away; one with something in it asks
+    /// first, once the form is closed.
+    private func openSharedLink() {
+        guard sharedLink == nil else { return }
+        let inbox = SharedLinkInbox()
+        if drafts.draft.hasContent {
+            guard !isAdding, let link = inbox.takeFirst() else { return }
+            sharedLink = link
+        } else if let link = inbox.takeFirst() {
+            start(from: link)
+        }
+    }
+
+    private func start(from link: URL) {
+        drafts.start(from: link)
+        isAdding = true
     }
 
     private func delete(_ app: ApplicationSummary) {

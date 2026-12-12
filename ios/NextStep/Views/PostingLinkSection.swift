@@ -14,6 +14,9 @@ struct PostingLinkSection: View {
     var hint: String
     /// Scroll target on the section's header.
     var headerID: String?
+    /// Set to read the link straight away, as when it was shared from
+    /// another app; reset once reading starts.
+    var readNow: Binding<Bool> = .constant(false)
 
     @State private var status = Status.idle
     @State private var review: PostingReview?
@@ -78,6 +81,11 @@ struct PostingLinkSection: View {
         }
         // Load the model while the user finds a link, so reading starts sooner.
         .task { importer.prewarm() }
+        .task(id: readNow.wrappedValue) {
+            guard readNow.wrappedValue else { return }
+            readNow.wrappedValue = false
+            readLink()
+        }
     }
 
     @ViewBuilder

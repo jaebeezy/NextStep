@@ -25,9 +25,14 @@ struct MainTabView: View {
             }
         }
         // Cached data first, then a sync; again whenever the app comes back.
-        .task { await store.load() }
+        .task {
+            showSharedLinks()
+            await store.load()
+        }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await store.refresh() } }
+            guard phase == .active else { return }
+            showSharedLinks()
+            Task { await store.refresh() }
         }
         .alert("Something went wrong",
                isPresented: Binding(get: { store.errorMessage != nil },
@@ -36,6 +41,12 @@ struct MainTabView: View {
         } message: {
             Text(store.errorMessage ?? "")
         }
+    }
+
+    /// Links shared from other apps open on the Applications tab, in its
+    /// New Application form.
+    private func showSharedLinks() {
+        if !SharedLinkInbox().isEmpty { tab = .applications }
     }
 }
 

@@ -11,6 +11,10 @@ final class ApplicationDraftStore {
         didSet { if draft != oldValue { persist() } }
     }
 
+    /// Set when the draft starts from a shared link, so the form reads the
+    /// posting as soon as it opens. Not kept between launches.
+    var readsLinkOnOpen = false
+
     @ObservationIgnored private let storage: DraftStorage
 
     /// Starts from the saved draft, if there is one with anything in it.
@@ -28,6 +32,15 @@ final class ApplicationDraftStore {
     func discard() {
         draft = ApplicationDraft()
         storage.remove()
+    }
+
+    /// A fresh draft holding a link shared from another app, to be read
+    /// when the form opens.
+    func start(from link: URL) {
+        var draft = ApplicationDraft()
+        draft.jobUrl = link.absoluteString
+        self.draft = draft
+        readsLinkOnOpen = true
     }
 
     private func persist() {

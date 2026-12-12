@@ -19,7 +19,7 @@ struct AddApplicationView: View {
         @Bindable var drafts = drafts
         NavigationStack {
             Form {
-                PostingLinkSection(draft: $drafts.draft, hint: Self.linkHint)
+                PostingLinkSection(draft: $drafts.draft, hint: Self.linkHint, readNow: $drafts.readsLinkOnOpen)
                     .id(formGeneration)
                 ApplicationFormFields(draft: $drafts.draft, failedSaves: failedSaves, showsJobURL: false)
                 if drafts.draft.hasContent {

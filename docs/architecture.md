@@ -83,6 +83,12 @@ Every field comes from the model, so without Apple Intelligence (an older iPhone
 
 The view shows them on Apple's month calendar (`UICalendarView`, with a dot under each day that has an interview: blue ahead, gray past) or as a list grouped Today, Tomorrow, This Week and Later. The tab's badge counts today's interviews. "Add to Calendar" opens the system's new-event sheet, which needs no calendar permission.
 
+## Sharing a link from another app
+
+`NextStepShare` is a share extension, so NextStep shows up in the share sheet for web pages, and for text with a link in it, which is how some apps share. It's a small card: the page's title and site, and an Add button. It doesn't read the posting or sign in; it leaves the link in `SharedLinkInbox`, which is kept in the App Group (`group.com.jaeyoung.NextStep`) both targets have in their entitlements, and iOS doesn't let a share extension open its app.
+
+The next time the app opens or comes back to the front, it switches to Applications and takes the oldest link into a fresh New Application draft, which reads the posting as if the link had been pasted. If the draft already holds an application, it asks before replacing it. More links wait their turn, one each time the form closes.
+
 ## The add form's draft
 
 New applications are added from a sheet on the Applications list. The sheet edits `ApplicationDraftStore.draft`, not state of its own, and the store saves every change through its `DraftStorage` port (`UserDefaultsDraftStorage` in the app: one JSON value on the device). So:
