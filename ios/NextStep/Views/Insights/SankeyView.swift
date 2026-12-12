@@ -100,7 +100,7 @@ private struct SankeyCanvas: View, Animatable {
         let backing = CGRect(x: origin.x - 2, y: origin.y - textSize.height - 1,
                              width: textSize.width + 4, height: textSize.height + 2)
         context.fill(Path(roundedRect: backing, cornerRadius: 4),
-                     with: .style(.background.opacity(0.8)))
+                     with: .style(.background.opacity(0.3)))
         context.draw(resolved, at: origin, anchor: .bottomLeading)
     }
 }
