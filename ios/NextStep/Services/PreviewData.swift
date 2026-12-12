@@ -56,7 +56,9 @@ extension ApplicationSnapshot {
         add("iOS Engineer", "Northwind", .interviewing, daysAgo: 12,
             [(.response, 4, nil), (.roundScheduled, 14, .technical)],
             salary: (150_000, 180_000), mode: .hybrid, source: .companySite)
-        add("Product Engineer", "Contoso", .screening, daysAgo: 6, [(.response, 4, nil)],
+        // A recruiter screen a few hours from now.
+        add("Product Engineer", "Contoso", .screening, daysAgo: 6,
+            [(.response, 4, nil), (.roundScheduled, 6.2, .recruiterScreen)],
             mode: .remote, source: .linkedin)
         add("Mobile Developer", "Fabrikam", .applied, daysAgo: 2, salary: (120_000, 140_000))
         add("Software Engineer", "Tailspin", .rejected, daysAgo: 20,

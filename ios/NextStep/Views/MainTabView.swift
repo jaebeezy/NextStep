@@ -2,7 +2,7 @@ import SwiftUI
 
 /// String raw values let scene storage remember the tab across launches.
 enum AppTab: String, Hashable {
-    case applications, insights
+    case applications, upcoming, insights
 }
 
 /// The signed-in app: a standard tab bar, which iOS 26 draws in Liquid Glass.
@@ -16,6 +16,10 @@ struct MainTabView: View {
             Tab("Applications", systemImage: "list.bullet.rectangle", value: AppTab.applications) {
                 ApplicationListView()
             }
+            Tab("Upcoming", systemImage: "calendar", value: AppTab.upcoming) {
+                UpcomingView()
+            }
+            .badge(UpcomingQueries.agenda(store.applications, timelines: store.allTimelines).badgeCount())
             Tab("Insights", systemImage: "chart.bar.xaxis", value: AppTab.insights) {
                 InsightsView()
             }

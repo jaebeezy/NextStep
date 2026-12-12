@@ -77,6 +77,12 @@ Sign-in has its own port, `AuthClient`, with `SupabaseAuthClient` as the real im
 
 Every field comes from the model, so without Apple Intelligence (an older iPhone, or turned off) nothing is filled, and the form says why. The page reader and the model sit behind protocols, so tests use fakes.
 
+## The Upcoming tab
+
+`UpcomingQueries.agenda` builds the tab from the cached applications and timelines, on the device, so it works offline and needs no server changes. Its interviews are the `round_scheduled` steps. Future ones on a closed timeline (after a rejection, say) are left out; past ones stay, so the calendar shows interview history.
+
+The view shows them on Apple's month calendar (`UICalendarView`, with a dot under each day that has an interview: blue ahead, gray past) or as a list grouped Today, Tomorrow, This Week and Later. The tab's badge counts today's interviews. "Add to Calendar" opens the system's new-event sheet, which needs no calendar permission.
+
 ## The add form's draft
 
 New applications are added from a sheet on the Applications list. The sheet edits `ApplicationDraftStore.draft`, not state of its own, and the store saves every change through its `DraftStorage` port (`UserDefaultsDraftStorage` in the app: one JSON value on the device). So:
