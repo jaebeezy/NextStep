@@ -186,4 +186,11 @@ final class MockAuthClient: AuthClient {
     func signOut() async throws {
         calls.append("signOut")
     }
+
+    var deleteAccountError: Error?
+
+    func deleteAccount() async throws {
+        calls.append("deleteAccount")
+        if let deleteAccountError { throw deleteAccountError }
+    }
 }

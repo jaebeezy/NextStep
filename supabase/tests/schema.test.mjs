@@ -255,5 +255,23 @@ ok(await throws(`select schedule_round($1, 'technical', now())`, [IV], /permissi
 ok(await throws(`select update_event($1, now())`, [R2EV], /permission denied/), 'anon cannot call update_event');
 ok(await throws(`select delete_event($1)`, [R2EV], /permission denied/), 'anon cannot call delete_event');
 
+ok(await throws(`select delete_account()`, [], /permission denied/), 'anon cannot call delete_account');
+
+// Deleting an account removes everything the user owns, and nothing of anyone else's.
+const owned = async (u) => {
+  await db.exec(`reset role;`);
+  const tables = ['profile', 'company', 'document', 'application', 'round', 'event', 'offer',
+                  'contact', 'application_contact'];
+  let n = 0;
+  for (const t of tables) n += (await q(`select count(*)::int n from ${t} where user_id = $1`, [u]))[0].n;
+  return n + (await q(`select count(*)::int n from auth.users where id = $1`, [u]))[0].n;
+};
+const bBefore = await owned(B);
+ok((await owned(A)) > 1, 'A owns rows before deleting the account');
+await as(A);
+await q(`select delete_account()`);
+ok((await owned(A)) === 0, 'delete_account removes the user and every row they own');
+ok((await owned(B)) === bBefore && bBefore > 1, 'delete_account leaves other users alone');
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

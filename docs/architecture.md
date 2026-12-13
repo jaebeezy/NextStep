@@ -77,6 +77,10 @@ On Mac:
 
 Sign-in has its own port, `AuthClient`, with `SupabaseAuthClient` as the real implementation. `AuthModel` speaks only in the app's own types (`Session`, `SignUpResult`, `SignInError`), so its behaviour is tested against a fake client.
 
+## Settings and deleting the account
+
+The account menu opens `SettingsView`: the signed-in email, the app's version, and Delete Account, as App Store guideline 5.1.1(v) requires. Deleting calls the `delete_account()` database function, which deletes the caller's applications and then their `auth.users` row; every other table cascades from it. It runs as security definer to reach `auth.users`, but only ever for `auth.uid()`. The app then signs out locally, which clears the cache and the draft as a normal sign-out does.
+
 ## Reading a job posting link
 
 `JobPostingImporter` fills the form from a posting link, on the device:

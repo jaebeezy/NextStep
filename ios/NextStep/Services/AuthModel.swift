@@ -93,6 +93,12 @@ final class AuthModel {
         try await client.signOut()
     }
 
+    /// Permanently deletes the account and all its data on the server, then
+    /// signs out, which clears this device's copy too.
+    func deleteAccount() async throws {
+        try await client.deleteAccount()
+    }
+
     nonisolated static func isAuthCallback(_ url: URL) -> Bool {
         url.scheme == authCallbackURL.scheme && url.host() == authCallbackURL.host()
     }

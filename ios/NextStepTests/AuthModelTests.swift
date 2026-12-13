@@ -138,4 +138,14 @@ struct AuthModelBehaviorTests {
         try await model.signOut()
         #expect(client.calls == ["signOut"])
     }
+
+    @Test func deleteAccountReachesTheClient() async throws {
+        try await model.deleteAccount()
+        #expect(client.calls == ["deleteAccount"])
+    }
+
+    @Test func aFailedDeletionIsReported() async {
+        client.deleteAccountError = TestError()
+        await #expect(throws: TestError.self) { try await model.deleteAccount() }
+    }
 }

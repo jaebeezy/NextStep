@@ -132,9 +132,11 @@ final class PreviewApplicationRepository: ApplicationRepository {
     func clear() throws {}
 }
 
-/// Signed in (or out) from the start; every call succeeds.
+/// Signed in (or out) from the start; every call succeeds. Signing out or
+/// deleting the account goes to the sign-in screen, and nothing leaves the device.
 final class PreviewAuthClient: AuthClient {
     private let signedIn: Bool
+    private var continuation: AsyncStream<AuthModel.Session?>.Continuation?
 
     init(signedIn: Bool) {
         self.signedIn = signedIn
@@ -143,6 +145,7 @@ final class PreviewAuthClient: AuthClient {
     func sessionChanges() -> AsyncStream<AuthModel.Session?> {
         let session = signedIn ? AuthModel.Session(email: "preview@example.com") : nil
         return AsyncStream { continuation in
+            self.continuation = continuation
             continuation.yield(session)
         }
     }
@@ -153,7 +156,8 @@ final class PreviewAuthClient: AuthClient {
     }
     func resendConfirmation(to email: String, redirectTo: URL) async throws {}
     func session(from url: URL) async throws {}
-    func signOut() async throws {}
+    func signOut() async throws { continuation?.yield(nil) }
+    func deleteAccount() async throws { continuation?.yield(nil) }
 }
 
 /// Reads every link as the same sample posting.

@@ -17,6 +17,9 @@ protocol AuthClient: AnyObject {
     func session(from url: URL) async throws
     /// Signs out on this device only; other devices stay signed in.
     func signOut() async throws
+    /// Deletes the account and everything in it on the server, then signs
+    /// out on this device.
+    func deleteAccount() async throws
 }
 
 /// `AuthClient` over Supabase Auth.
@@ -62,6 +65,13 @@ final class SupabaseAuthClient: AuthClient {
 
     func signOut() async throws {
         try await client.auth.signOut(scope: .local)
+    }
+
+    func deleteAccount() async throws {
+        try await client.rpc("delete_account").execute()
+        // The user is gone, so the server may refuse the sign-out call; the
+        // saved session is removed from the device either way.
+        try? await client.auth.signOut(scope: .local)
     }
 
     /// True when sign-in failed only because the account's email isn't confirmed yet.
