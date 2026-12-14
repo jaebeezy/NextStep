@@ -4,12 +4,20 @@ import SwiftUI
 /// happened next. The database derives the new status from each event.
 struct ApplicationDetailView: View {
     @Environment(JobStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let applicationID: UUID
+    /// Frosted: no background of its own and see-through rows, for a sheet
+    /// whose material shows the screen behind it.
+    var isFrosted = false
+    /// Springs a little past full size as it opens, then settles.
+    var bouncesIn = false
 
     @State private var isWorking = false
     @State private var errorMessage: String?
     @State private var eventSheet: EventSheetRequest?
     @State private var editing: ApplicationSummary?
+    /// Bumped once when the screen appears, to play the bounce.
+    @State private var opened = 0
 
     private var application: ApplicationSummary? {
         store.applications.first { $0.id == applicationID }
@@ -56,66 +64,92 @@ struct ApplicationDetailView: View {
 
     private func content(_ app: ApplicationSummary) -> some View {
         List {
-            Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(app.roleTitle).font(.title2.bold())
-                    Text(app.companyName).font(.title3).foregroundStyle(.secondary)
-                    StatusBadge(status: app.displayStatus).padding(.top, 4)
-                }
-                .padding(.vertical, 4)
+            Group { sections(app) }
+                .listRowBackground(isFrosted ? Color.secondaryGroupedBackground.opacity(0.5) : nil)
+        }
+        .scrollContentBackground(isFrosted ? .hidden : .automatic)
+        #if os(iOS)
+        // The NavigationStack draws its own opaque background too.
+        .containerBackground(isFrosted ? AnyShapeStyle(Color.clear) : AnyShapeStyle(Color.groupedBackground),
+                             for: .navigation)
+        #endif
+        .keyframeAnimator(initialValue: bouncesIn && !reduceMotion ? 0.94 : 1.0, trigger: opened) { list, scale in
+            list.scaleEffect(scale, anchor: .top)
+        } keyframes: { _ in
+            // Up past full size, a small dip back, then rest: a soft bounce.
+            KeyframeTrack {
+                SpringKeyframe(1.025, duration: 0.28, spring: .snappy)
+                SpringKeyframe(0.995, duration: 0.18, spring: .smooth)
+                SpringKeyframe(1.0, duration: 0.2, spring: .smooth)
             }
+        }
+        .onAppear { if bouncesIn && !reduceMotion && opened == 0 { opened += 1 } }
+        .toolbar { toolbar(app) }
+    }
 
-            Section("Details") {
-                if let applied = app.appliedAt {
-                    LabeledContent("Applied", value: applied.formatted(date: .abbreviated, time: .omitted))
-                }
-                if let days = app.daysToResponse {
-                    LabeledContent("First reply after", value: "\(Int(days.rounded())) days")
-                }
-                if let wait = slowWait(app) {
-                    LabeledContent("Waiting", value: "\(wait.days) days (usually \(wait.usualDays))")
-                }
-                if let salary = app.salaryText { LabeledContent("Salary", value: salary) }
-                if let level = app.level { LabeledContent("Level", value: level) }
-                if let location = app.location { LabeledContent("Location", value: location) }
-                if let mode = app.workMode { LabeledContent("Work mode", value: mode.title) }
-                if let source = app.source { LabeledContent("Found via", value: source.title) }
-                if let link = app.jobUrl, let url = URL(string: link) {
-                    Link(destination: url) {
-                        Label("Open Job Posting", systemImage: "safari")
-                    }
-                }
+    @ViewBuilder
+    private func sections(_ app: ApplicationSummary) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(app.roleTitle).font(.title2.bold())
+                Text(app.companyName).font(.title3).foregroundStyle(.secondary)
+                StatusBadge(status: app.displayStatus).padding(.top, 4)
             }
+            .padding(.vertical, 4)
+        }
 
-            if let notes = app.notes {
-                Section("Notes") { Text(notes) }
+        Section("Details") {
+            if let applied = app.appliedAt {
+                LabeledContent("Applied", value: applied.formatted(date: .abbreviated, time: .omitted))
             }
-
-            Section {
-                ForEach(events.reversed()) { event in
-                    timelineRow(event, app: app)
-                }
-            } header: {
-                Text("Timeline")
-            } footer: {
-                if let closing = ApplicationRules.closingStep(of: events) {
-                    Text(Self.closedFooter(for: closing.kind))
-                } else if events.count > 1 {
-                    Text("\(contextMenuGesture) a step to edit or delete it.")
+            if let days = app.daysToResponse {
+                LabeledContent("First reply after", value: "\(Int(days.rounded())) days")
+            }
+            if let wait = slowWait(app) {
+                LabeledContent("Waiting", value: "\(wait.days) days (usually \(wait.usualDays))")
+            }
+            if let salary = app.salaryText { LabeledContent("Salary", value: salary) }
+            if let level = app.level { LabeledContent("Level", value: level) }
+            if let location = app.location { LabeledContent("Location", value: location) }
+            if let mode = app.workMode { LabeledContent("Work mode", value: mode.title) }
+            if let source = app.source { LabeledContent("Found via", value: source.title) }
+            if let link = app.jobUrl, let url = URL(string: link) {
+                Link(destination: url) {
+                    Label("Open Job Posting", systemImage: "safari")
                 }
             }
         }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("Edit") { editing = app }
-                    .disabled(isWorking)
+
+        if let notes = app.notes {
+            Section("Notes") { Text(notes) }
+        }
+
+        Section {
+            ForEach(events.reversed()) { event in
+                timelineRow(event, app: app)
             }
-            ToolbarItem(placement: .primaryAction) {
-                if isWorking {
-                    ProgressView()
-                } else if !ApplicationRules.isClosed(events) {
-                    updateMenu(app)
-                }
+        } header: {
+            Text("Timeline")
+        } footer: {
+            if let closing = ApplicationRules.closingStep(of: events) {
+                Text(Self.closedFooter(for: closing.kind))
+            } else if events.count > 1 {
+                Text("\(contextMenuGesture) a step to edit or delete it.")
+            }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private func toolbar(_ app: ApplicationSummary) -> some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            Button("Edit") { editing = app }
+                .disabled(isWorking)
+        }
+        ToolbarItem(placement: .primaryAction) {
+            if isWorking {
+                ProgressView()
+            } else if !ApplicationRules.isClosed(events) {
+                updateMenu(app)
             }
         }
     }
@@ -295,6 +329,29 @@ private struct EventSheet: View {
                 }
             }
         }
+    }
+}
+
+/// An application opened from the Applications list on iPhone and iPad: a
+/// glass sheet that zooms out of its card, with the list blurred behind it.
+/// Swiping down shrinks it back into the card.
+struct ApplicationDetailSheet: View {
+    let applicationID: UUID
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ApplicationDetailView(applicationID: applicationID, isFrosted: true, bouncesIn: true)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close", systemImage: "xmark") { dismiss() }
+                    }
+                }
+        }
+        // Just short of full height: a full-height sheet hides the screen
+        // behind it, while a shorter one floats as glass with the list showing
+        // through.
+        .presentationDetents([.fraction(0.94)])
     }
 }
 

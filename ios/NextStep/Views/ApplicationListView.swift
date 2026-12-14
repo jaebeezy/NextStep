@@ -22,6 +22,14 @@ struct ApplicationListView: View {
     /// The clicked row, which opens its application (see `applicationList`).
     @State private var openedID: UUID?
     #endif
+    /// Each row's card is where its application zooms open from, and back to.
+    @Namespace private var zoom
+    /// The application open in its sheet (iPhone and iPad).
+    @State private var opened: OpenedApplication?
+    /// How far the list has scrolled from the top, for the header behind it.
+    @State private var scrollOffset: CGFloat = 0
+    /// Where the list shows rows on screen, inside its bars, in global coordinates.
+    @State private var visibleRows: CGRect = .zero
 
     private var rows: [ApplicationSummary] {
         ApplicationQueries.rows(store.applications, status: statusFilter, search: search,
@@ -34,6 +42,9 @@ struct ApplicationListView: View {
             .navigationTitle("Applications")
             .navigationDestination(for: UUID.self) { id in
                 ApplicationDetailView(applicationID: id)
+                    #if os(iOS)
+                    .navigationTransition(.zoom(sourceID: id, in: zoom))
+                    #endif
             }
             .searchable(text: $search, prompt: "Company or job title")
             .refreshable { await store.refresh(force: true) }
@@ -119,23 +130,45 @@ struct ApplicationListView: View {
         }
         #else
         List(rows) { app in
-            NavigationLink(value: app.id) {
-                row(app)
-            }
+            Button { opened = OpenedApplication(id: app.id) } label: { row(app) }
+                .buttonStyle(.plain)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        // A sheet rather than a push, so the list stays behind it, blurred.
+        .sheet(item: $opened) { opened in
+            ApplicationDetailSheet(applicationID: opened.id)
+                .navigationTransition(.zoom(sourceID: opened.id, in: zoom))
+        }
+        .background { ListHeaderGradient(scrollOffset: scrollOffset).ignoresSafeArea() }
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            geometry.contentOffset.y + geometry.contentInsets.top
+        } action: { _, offset in
+            scrollOffset = offset
+        }
+        // The list's frame is already inside its bars (title, search, tab bar).
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { visibleRows = $0 }
         #endif
     }
 
+    #if os(iOS)
+    private func row(_ app: ApplicationSummary) -> some View {
+        ApplicationCard(application: app)
+            .matchedTransitionSource(id: app.id, in: zoom) { source in
+                source.clipShape(.rect(cornerRadius: ApplicationCard.cornerRadius))
+            }
+            .scrollFeel(visible: visibleRows)
+            .rowActions(onDelete: { deleting = app })
+    }
+    #else
     private func row(_ app: ApplicationSummary) -> some View {
         ApplicationRow(application: app)
-            // No full swipe: deleting takes the whole timeline, so it always asks first.
-            .swipeActions(allowsFullSwipe: false) {
-                Button("Delete", systemImage: "trash", role: .destructive) { deleting = app }
-            }
-            .contextMenu {
-                Button("Delete", systemImage: "trash", role: .destructive) { deleting = app }
-            }
+            .rowActions(onDelete: { deleting = app })
     }
+    #endif
 
     private func delete(_ app: ApplicationSummary) {
         Task {
@@ -182,6 +215,135 @@ struct ApplicationListView: View {
         } label: {
             Label("Sort and Filter", systemImage: statusFilter == nil
                   ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+        }
+    }
+}
+
+/// Which application's sheet is open; `sheet(item:)` needs an Identifiable.
+private struct OpenedApplication: Identifiable {
+    let id: UUID
+}
+
+private extension View {
+    func rowActions(onDelete: @escaping () -> Void) -> some View {
+        // No full swipe: deleting takes the whole timeline, so it always asks first.
+        swipeActions(allowsFullSwipe: false) {
+            Button("Delete", systemImage: "trash", role: .destructive, action: onDelete)
+        }
+        .contextMenu {
+            Button("Delete", systemImage: "trash", role: .destructive, action: onDelete)
+        }
+    }
+
+    /// Cards ease in as they come onto the screen and out as they leave:
+    /// slightly smaller, dimmer and tilted back, so the list feels physical.
+    /// `visible` is the part of the screen the list shows rows in, in global
+    /// coordinates. Reduce Motion keeps only the fade.
+    func scrollFeel(visible: CGRect) -> some View {
+        modifier(ScrollFeel(visible: visible))
+    }
+}
+
+/// `scrollTransition` can't tell where a List row is (rows live in UIKit
+/// cells), so this measures each card against the visible area itself.
+private struct ScrollFeel: ViewModifier {
+    var visible: CGRect
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let visible = visible
+        let reduceMotion = reduceMotion
+        return content.visualEffect { card, proxy in
+            let edge = Self.edge(of: proxy.frame(in: .global), in: visible)
+            let motion = reduceMotion ? 0 : abs(edge)
+            return card
+                .scaleEffect(1 - motion * 0.08, anchor: edge < 0 ? .bottom : .top)
+                .rotation3DEffect(.degrees(reduceMotion ? 0 : edge * 14), axis: (x: 1, y: 0, z: 0),
+                                  anchor: edge < 0 ? .bottom : .top, perspective: 0.6)
+                .opacity(1 - abs(edge) * 0.55)
+        }
+    }
+
+    /// -1 for a card that has slid out the top of `visible`, 1 for one still
+    /// below the bottom, 0 while it's fully inside, and in between on the way.
+    nonisolated static func edge(of card: CGRect, in visible: CGRect) -> Double {
+        guard !visible.isEmpty, card.height > 0 else { return 0 }
+        if card.minY < visible.minY {
+            return -min((visible.minY - card.minY) / card.height, 1)
+        }
+        if card.maxY > visible.maxY {
+            return min((card.maxY - visible.maxY) / card.height, 1)
+        }
+        return 0
+    }
+}
+
+#if os(iOS)
+/// An application in the list on iPhone and iPad: the row in its own card,
+/// which is what its detail screen zooms open from.
+private struct ApplicationCard: View {
+    static let cornerRadius: CGFloat = 22
+
+    let application: ApplicationSummary
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ApplicationRow(application: application)
+            Image(systemName: "chevron.forward")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(Color.secondaryGroupedBackground, in: .rect(cornerRadius: Self.cornerRadius))
+        .contentShape(.rect(cornerRadius: Self.cornerRadius))
+        .contentShape(.contextMenuPreview, .rect(cornerRadius: Self.cornerRadius))
+    }
+}
+#endif
+
+/// The color behind the top of the list. It drifts up at a third of the
+/// scroll speed (parallax), its colors shift as the list moves, it fades
+/// out by the time a screen's worth has scrolled past, and it stretches
+/// when the list is pulled down.
+private struct ListHeaderGradient: View {
+    var scrollOffset: CGFloat
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let height: CGFloat = 420
+
+    var body: some View {
+        let offset = reduceMotion ? 0 : scrollOffset
+        // 0 at the top, 1 once the header has scrolled away.
+        let progress = min(max(offset / height, 0), 1)
+        // Pulled past the top: stretch rather than leave a gap.
+        let stretch = max(-offset, 0)
+        let t = Float(progress)
+
+        ZStack(alignment: .top) {
+            Color.groupedBackground
+            MeshGradient(
+                width: 3, height: 3,
+                points: [
+                    [0, 0], [0.5, 0], [1, 0],
+                    // The middle row sways as the list scrolls.
+                    [0, 0.45 + 0.1 * t], [0.5 - 0.15 * t, 0.5], [1, 0.4 - 0.1 * t],
+                    [0, 1], [0.5, 1], [1, 1],
+                ],
+                colors: [
+                    Color(red: 0.45, green: 0.58, blue: 1.00), Color(red: 0.62, green: 0.50, blue: 0.98), Color(red: 0.95, green: 0.55, blue: 0.75),
+                    Color(red: 0.40, green: 0.80, blue: 0.90).mix(with: .purple, by: Double(progress) * 0.5),
+                    Color(red: 0.70, green: 0.62, blue: 1.00),
+                    Color(red: 1.00, green: 0.70, blue: 0.55).mix(with: .pink, by: Double(progress) * 0.5),
+                    .groupedBackground, .groupedBackground, .groupedBackground,
+                ]
+            )
+            .frame(height: height + stretch)
+            .opacity((colorScheme == .dark ? 0.45 : 0.55) * (1 - Double(progress)))
+            .offset(y: -min(max(offset, 0), height) / 3)
         }
     }
 }
