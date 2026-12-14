@@ -160,9 +160,11 @@ final class PreviewAuthClient: AuthClient {
     func deleteAccount() async throws { continuation?.yield(nil) }
 }
 
-/// Reads every link as the same sample posting.
+/// Reads every link as the same sample posting, taking about as long as a
+/// real read so the reading state can be seen.
 nonisolated struct PreviewPostingImporter: JobPostingImporting {
     func details(for url: URL) async throws -> ImportedPosting {
+        try await Task.sleep(for: .seconds(2.5))
         var details = PostingDetails()
         details.roleTitle = "iOS Engineer"
         details.companyName = "Northwind"

@@ -15,6 +15,7 @@ struct EditApplicationView: View {
     @State private var saveError: String?
     @State private var confirmingDiscard = false
     @State private var failedSaves = 0
+    @State private var glow = ReadingGlow.idle
 
     init(application: ApplicationSummary, latestAppliedDate: Date) {
         let draft = ApplicationDraft(application)
@@ -29,7 +30,8 @@ struct EditApplicationView: View {
         NavigationStack {
             Form {
                 PostingLinkSection(draft: $draft,
-                                   hint: "Add or change the posting link to update the details from it. You'll choose what to replace.")
+                                   hint: "Add or change the posting link to update the details from it. You'll choose what to replace.",
+                                   glow: $glow)
                 ApplicationFormFields(draft: $draft, latestAppliedDate: latestAppliedDate,
                                       failedSaves: failedSaves, showsJobURL: false)
             }
@@ -64,6 +66,7 @@ struct EditApplicationView: View {
                 Text(saveError ?? "")
             }
         }
+        .intelligenceGlow(glow)
     }
 
     private func save() {

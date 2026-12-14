@@ -14,12 +14,14 @@ struct AddApplicationView: View {
     @State private var failedSaves = 0
     /// Bumped by each clear, so the link row starts over too.
     @State private var formGeneration = 0
+    @State private var glow = ReadingGlow.idle
 
     var body: some View {
         @Bindable var drafts = drafts
         NavigationStack {
             Form {
-                PostingLinkSection(draft: $drafts.draft, hint: Self.linkHint, readNow: $drafts.readsLinkOnOpen)
+                PostingLinkSection(draft: $drafts.draft, hint: Self.linkHint, readNow: $drafts.readsLinkOnOpen,
+                                   glow: $glow)
                     .id(formGeneration)
                 ApplicationFormFields(draft: $drafts.draft, failedSaves: failedSaves, showsJobURL: false)
                 if drafts.draft.hasContent {
@@ -71,6 +73,7 @@ struct AddApplicationView: View {
                 Text(saveError ?? "")
             }
         }
+        .intelligenceGlow(glow)
     }
 
     /// Ends editing first: a field being edited keeps showing its old text otherwise.

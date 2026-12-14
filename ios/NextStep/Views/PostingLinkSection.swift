@@ -17,6 +17,8 @@ struct PostingLinkSection: View {
     /// Set to read the link straight away, as when it was shared from
     /// another app; reset once reading starts.
     var readNow: Binding<Bool> = .constant(false)
+    /// Kept up to date with reading, for the form's `intelligenceGlow`.
+    var glow: Binding<ReadingGlow> = .constant(.idle)
 
     @State private var status = Status.idle
     @State private var review: PostingReview?
@@ -44,7 +46,11 @@ struct PostingLinkSection: View {
                     .submitLabel(.go)
                     .onSubmit(readLink)
                 if case .loading = status {
-                    ProgressView()
+                    Image(systemName: "sparkles")
+                        .foregroundStyle(.linearGradient(colors: [.blue, .purple, .pink],
+                                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .symbolEffect(.breathe)
+                        .accessibilityLabel("Reading the posting")
                 } else if draft.jobUrl.trimmed.isEmpty {
                     PasteButton(payloadType: String.self) { strings in
                         guard let link = strings.first?.trimmed.nilIfEmpty else { return }
@@ -66,6 +72,8 @@ struct PostingLinkSection: View {
             }
             // Two buttons in one row: without this, a tap anywhere fires both.
             .buttonStyle(.borderless)
+            // On the row, not the Section: a Section's onChange doesn't fire in a Form.
+            .onChange(of: glowState) { _, state in glow.wrappedValue = state }
             .sheet(item: $review) { review in
                 PostingReviewSheet(review: review) { fields in
                     apply(fields, from: review)
@@ -86,13 +94,21 @@ struct PostingLinkSection: View {
         }
     }
 
+    private var glowState: ReadingGlow {
+        switch status {
+        case .loading: .reading
+        case .filled: .filled
+        default: .idle
+        }
+    }
+
     @ViewBuilder
     private var footer: some View {
         switch status {
         case .idle:
             Text(hint)
         case .loading:
-            Text("Reading the posting…")
+            ShimmeringText(text: "Reading the posting…")
         case let .filled(count, replaced, site, previous):
             HStack(alignment: .firstTextBaseline) {
                 let fields = count == 1 ? "1 field" : "\(count) fields"
