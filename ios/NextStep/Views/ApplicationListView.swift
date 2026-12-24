@@ -26,10 +26,10 @@ struct ApplicationListView: View {
     @Namespace private var zoom
     /// The application open in its sheet (iPhone and iPad).
     @State private var opened: OpenedApplication?
-    /// How far the list has scrolled from the top, for the header behind it.
-    @State private var scrollOffset: CGFloat = 0
-    /// Where the list shows rows on screen, inside its bars, in global coordinates.
-    @State private var visibleRows: CGRect = .zero
+    /// The area the cards ease in and out of. `body` must only pass this along,
+    /// never read its frame: it changes every frame as the title collapses, and
+    /// would rebuild the list.
+    @State private var visibleArea = VisibleArea()
 
     private var rows: [ApplicationSummary] {
         ApplicationQueries.rows(store.applications, status: statusFilter, search: search,
@@ -143,14 +143,9 @@ struct ApplicationListView: View {
             ApplicationDetailSheet(applicationID: opened.id)
                 .navigationTransition(.zoom(sourceID: opened.id, in: zoom))
         }
-        .background { ListHeaderGradient(scrollOffset: scrollOffset).ignoresSafeArea() }
-        .onScrollGeometryChange(for: CGFloat.self) { geometry in
-            geometry.contentOffset.y + geometry.contentInsets.top
-        } action: { _, offset in
-            scrollOffset = offset
-        }
+        .background(Color.groupedBackground)
         // The list's frame is already inside its bars (title, search, tab bar).
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { visibleRows = $0 }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { visibleArea.frame = $0 }
         #endif
     }
 
@@ -160,7 +155,7 @@ struct ApplicationListView: View {
             .matchedTransitionSource(id: app.id, in: zoom) { source in
                 source.clipShape(.rect(cornerRadius: ApplicationCard.cornerRadius))
             }
-            .scrollFeel(visible: visibleRows)
+            .scrollFeel(in: visibleArea)
             .rowActions(onDelete: { deleting = app })
     }
     #else
@@ -219,6 +214,14 @@ struct ApplicationListView: View {
     }
 }
 
+/// Where the list shows rows on screen, inside its bars. Kept out of
+/// `ApplicationListView`'s own state so that only the cards' effect, which
+/// reads it, updates as the bars change size.
+@Observable private final class VisibleArea {
+    /// In global coordinates.
+    var frame: CGRect = .zero
+}
+
 /// Which application's sheet is open; `sheet(item:)` needs an Identifiable.
 private struct OpenedApplication: Identifiable {
     let id: UUID
@@ -237,22 +240,21 @@ private extension View {
 
     /// Cards ease in as they come onto the screen and out as they leave:
     /// slightly smaller, dimmer and tilted back, so the list feels physical.
-    /// `visible` is the part of the screen the list shows rows in, in global
-    /// coordinates. Reduce Motion keeps only the fade.
-    func scrollFeel(visible: CGRect) -> some View {
-        modifier(ScrollFeel(visible: visible))
+    /// Reduce Motion keeps only the fade.
+    func scrollFeel(in visibleArea: VisibleArea) -> some View {
+        modifier(ScrollFeel(visibleArea: visibleArea))
     }
 }
 
 /// `scrollTransition` can't tell where a List row is (rows live in UIKit
 /// cells), so this measures each card against the visible area itself.
 private struct ScrollFeel: ViewModifier {
-    var visible: CGRect
+    let visibleArea: VisibleArea
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        let visible = visible
+        let visible = visibleArea.frame
         let reduceMotion = reduceMotion
         return content.visualEffect { card, proxy in
             let edge = Self.edge(of: proxy.frame(in: .global), in: visible)
@@ -302,51 +304,6 @@ private struct ApplicationCard: View {
     }
 }
 #endif
-
-/// The color behind the top of the list. It drifts up at a third of the
-/// scroll speed (parallax), its colors shift as the list moves, it fades
-/// out by the time a screen's worth has scrolled past, and it stretches
-/// when the list is pulled down.
-private struct ListHeaderGradient: View {
-    var scrollOffset: CGFloat
-
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private let height: CGFloat = 420
-
-    var body: some View {
-        let offset = reduceMotion ? 0 : scrollOffset
-        // 0 at the top, 1 once the header has scrolled away.
-        let progress = min(max(offset / height, 0), 1)
-        // Pulled past the top: stretch rather than leave a gap.
-        let stretch = max(-offset, 0)
-        let t = Float(progress)
-
-        ZStack(alignment: .top) {
-            Color.groupedBackground
-            MeshGradient(
-                width: 3, height: 3,
-                points: [
-                    [0, 0], [0.5, 0], [1, 0],
-                    // The middle row sways as the list scrolls.
-                    [0, 0.45 + 0.1 * t], [0.5 - 0.15 * t, 0.5], [1, 0.4 - 0.1 * t],
-                    [0, 1], [0.5, 1], [1, 1],
-                ],
-                colors: [
-                    Color(red: 0.45, green: 0.58, blue: 1.00), Color(red: 0.62, green: 0.50, blue: 0.98), Color(red: 0.95, green: 0.55, blue: 0.75),
-                    Color(red: 0.40, green: 0.80, blue: 0.90).mix(with: .purple, by: Double(progress) * 0.5),
-                    Color(red: 0.70, green: 0.62, blue: 1.00),
-                    Color(red: 1.00, green: 0.70, blue: 0.55).mix(with: .pink, by: Double(progress) * 0.5),
-                    .groupedBackground, .groupedBackground, .groupedBackground,
-                ]
-            )
-            .frame(height: height + stretch)
-            .opacity((colorScheme == .dark ? 0.45 : 0.55) * (1 - Double(progress)))
-            .offset(y: -min(max(offset, 0), height) / 3)
-        }
-    }
-}
 
 struct ApplicationRow: View {
     let application: ApplicationSummary
