@@ -30,7 +30,7 @@ struct InsightsView: View {
             .background(Color.groupedBackground)
             .navigationTitle("Insights")
             .accountButton()
-            .refreshable { await store.refresh(force: true) }
+            .refreshable { await store.refresh() }
         }
     }
 

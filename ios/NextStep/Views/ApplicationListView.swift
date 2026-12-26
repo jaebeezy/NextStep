@@ -47,7 +47,7 @@ struct ApplicationListView: View {
                     #endif
             }
             .searchable(text: $search, prompt: "Company or job title")
-            .refreshable { await store.refresh(force: true) }
+            .refreshable { await store.refresh() }
             .overlay { emptyState }
             .accountButton()
             .toolbar {

@@ -117,7 +117,7 @@ The draft keeps its `id`, so a save retried after a relaunch can't log the appli
 ## Reads: local first
 
 1. `JobStore.load()` publishes `repository.cached()` straight away, from disk with no network.
-2. It then calls `refresh()`. This syncs only if the last sync is more than 30 seconds old. Pull-to-refresh and writes force a sync.
+2. It then calls `refresh()`, which always syncs. While one runs, `isSyncing` is true and each tab's subtitle says "Updating…" (`syncStatus()`); after that it says when the last sync finished.
 3. If the sync fails, the cached data stays on screen and an error is shown.
 
 Reading is triggered:

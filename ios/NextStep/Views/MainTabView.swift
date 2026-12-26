@@ -29,7 +29,7 @@ struct MainTabView: View {
         .tabViewStyle(.sidebarAdaptable)
         #endif
         // View > Refresh (⌘R) on Mac and iPad keyboards.
-        .focusedSceneValue(\.refreshApplications) { Task { await store.refresh(force: true) } }
+        .focusedSceneValue(\.refreshApplications) { Task { await store.refresh() } }
         // Cached data first, then a sync; again whenever the app comes back.
         .task {
             showSharedLinks()

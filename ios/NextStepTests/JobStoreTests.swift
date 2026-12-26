@@ -6,10 +6,10 @@ import Testing
 @MainActor
 struct JobStoreTests {
     let repository = MockApplicationRepository()
-    var clock = date("2026-12-08")
+    let clock = date("2026-12-08")
 
     func makeStore() -> JobStore {
-        JobStore(repository: repository, now: { [clock] in clock })
+        JobStore(repository: repository)
     }
 
     func snapshot(_ companies: [String], syncedAt: Date? = nil) -> ApplicationSnapshot {
@@ -31,34 +31,32 @@ struct JobStoreTests {
         #expect(store.hasLoaded)
     }
 
-    @Test func freshDataSkipsTheSync() async {
-        repository.cachedSnapshot = snapshot(["Cached"], syncedAt: clock.addingTimeInterval(-10))
+    @Test func everyRefreshSyncsHoweverRecentTheLastOne() async {
+        repository.cachedSnapshot = snapshot(["Cached"], syncedAt: .now)
+        repository.syncResult = .success(snapshot(["Fresh"], syncedAt: .now))
         let store = makeStore()
 
         await store.load()
-
-        #expect(repository.syncCount == 0)
-        #expect(store.hasLoaded)
-    }
-
-    @Test func staleDataSyncs() async {
-        repository.cachedSnapshot = snapshot(["Cached"], syncedAt: clock.addingTimeInterval(-JobStore.freshness - 1))
-        let store = makeStore()
-
-        await store.load()
-
         #expect(repository.syncCount == 1)
-    }
+        #expect(store.applications.map(\.companyName) == ["Fresh"])
 
-    @Test func forceAlwaysSyncs() async {
-        repository.syncResult = .success(snapshot([], syncedAt: clock))
-        let store = makeStore()
         await store.refresh()
-        await store.refresh()
-        #expect(repository.syncCount == 1)
-
-        await store.refresh(force: true)
         #expect(repository.syncCount == 2)
+    }
+
+    @Test func isSyncingOnlyWhileASyncRuns() async {
+        let store = makeStore()
+        var seenDuringSync = false
+        repository.onSync = { seenDuringSync = store.isSyncing }
+
+        #expect(!store.isSyncing)
+        await store.refresh()
+        #expect(seenDuringSync)
+        #expect(!store.isSyncing)
+
+        repository.syncResult = .failure(TestError(message: "Offline"))
+        await store.refresh()
+        #expect(!store.isSyncing)
     }
 
     @Test func aFailedSyncKeepsTheCachedData() async {

@@ -42,7 +42,7 @@ struct UpcomingView: View {
             .navigationDestination(for: UUID.self) { id in
                 ApplicationDetailView(applicationID: id)
             }
-            .refreshable { await store.refresh(force: true) }
+            .refreshable { await store.refresh() }
             .overlay { emptyState(agenda) }
             .accountButton()
             .toolbar {

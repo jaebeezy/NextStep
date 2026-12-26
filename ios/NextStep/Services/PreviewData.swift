@@ -121,7 +121,11 @@ final class PreviewApplicationRepository: ApplicationRepository {
     }
 
     func cached() throws -> ApplicationSnapshot { snapshot }
-    func sync() async throws -> ApplicationSnapshot { snapshot }
+    /// Takes a moment, like a real sync, so the updating state can be seen.
+    func sync() async throws -> ApplicationSnapshot {
+        try await Task.sleep(for: .seconds(1.5))
+        return snapshot
+    }
     func logApplication(_ input: ApplicationInput) async throws {}
     func updateApplication(_ input: ApplicationInput) async throws {}
     func logEvent(_ kind: EventKind, for applicationID: UUID, at date: Date) async throws {}

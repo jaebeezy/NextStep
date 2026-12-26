@@ -153,7 +153,7 @@ sequenceDiagram
     Repo->>Disk: Read
     Repo-->>Store: Snapshot
     Store-->>View: Show it right away
-    Store->>Repo: sync(), if older than 30 s
+    Store->>Repo: sync()
     Repo->>API: Rows changed since cursor - 60 s
     API-->>Repo: Changed and deleted rows
     Repo->>Disk: Apply everything in one save
